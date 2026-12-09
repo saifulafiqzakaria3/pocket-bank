@@ -50,3 +50,96 @@ indent_size = 4           # Java, Kotlin and Swift conventions use 4 spaces
 > *"How do you keep secrets like API keys out of a mobile app's repo, and what if one leaks?"*
 >
 > Secrets live in environment files that are git-ignored, with `.env.example` templates committed, and CI gets them from its secret store. Anything shipped inside the app binary isn't secret at all, since it can be extracted, so real secrets stay on the server. If one leaks, rotate it immediately (the history is already public), then clean the history and add secret scanning to CI.
+
+---
+
+### feat(backend): Spring Boot 4 skeleton with public health check
+
+**What we're doing:** generating the Spring Boot 4.2.0 backend, locking every URL except the health check, and making the build refuse anything older than Java 21.
+
+**Code walkthrough:**
+
+`SecurityConfig.java`
+
+```java
+@Configuration                       // "this class defines beans" (objects Spring creates and manages)
+public class SecurityConfig {
+
+    @Bean                            // the return value becomes a Spring-managed object
+    SecurityFilterChain apiSecurity(HttpSecurity http) throws Exception {
+        http
+            .csrf(AbstractHttpConfigurer::disable)
+            .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .httpBasic(AbstractHttpConfigurer::disable)
+            .formLogin(AbstractHttpConfigurer::disable)
+            .authorizeHttpRequests(auth -> auth
+                .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll()
+                .anyRequest().authenticated())     // rules are checked top to bottom; first match wins
+            .exceptionHandling(e -> e
+                .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)));
+        return http.build();
+    }
+}
+```
+
+- `s -> s.sessionCreationPolicy(...)` is a **lambda**: a short inline function. Spring passes us a configurer `s` and we call methods on it.
+- `AbstractHttpConfigurer::disable` is a **method reference**: shorthand for `c -> c.disable()`.
+- **Stateless:** the server keeps no login session. Every request carries its own token (from M1), so any server instance can handle any request, which Kubernetes scaling needs.
+- **CSRF disabled:** CSRF attacks trick a browser into sending its *cookies* to your site. Our customer API uses `Authorization: Bearer` headers, which browsers never attach automatically, so CSRF protection adds nothing here. (The admin portal uses cookies, so it keeps CSRF protection.)
+- **Entry point → 401:** without this, a missing token could cause a redirect to a login page, which is useless for a mobile app.
+- Order matters in `authorizeHttpRequests`: the specific `permitAll()` rule must come before the catch-all `anyRequest()`.
+
+`HealthEndpointTest.java`
+
+```java
+@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)   // start the real app on a free port
+@Import(TestcontainersConfiguration.class)                     // plus a real MySQL 8.4 in Docker
+class HealthEndpointTest {
+    @LocalServerPort private int port;                          // Spring injects the chosen port
+    ...
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);   // AssertJ: reads like a sentence
+```
+
+`TestcontainersConfiguration.java`: `@ServiceConnection` tells Spring Boot "point the datasource at this container". No URL or password is written anywhere.
+
+`application.yml`: `url: ${DB_URL}` means "read the environment variable `DB_URL`". There's deliberately no default, so production can't accidentally use a dev database.
+
+`pom.xml`: the Maven Enforcer rule `[${java.version},)` is Maven's range syntax. `[21,)` means "21 inclusive, no upper bound".
+
+**What happened in TDD:** the first run *passed* before we wrote any config. Spring Boot's default security already leaves `/actuator/health` public. The moment we add our own `SecurityFilterChain`, that default switches off. So we wrote the config without the health rule, watched the test fail (`expected 200 but was 401`), then added the rule. The test now protects against someone breaking health in a later change.
+
+**Best practice:**
+- **BP1 Test first.** A test that never failed proves nothing. We made it fail on purpose to prove it can catch the bug.
+- **BP12 Least privilege.** Deny everything by default and open only what's needed. Actuator exposes only `health` and `info`, since endpoints like `env` or `heapdump` can leak secrets.
+- **BP22 12-factor config.** DB settings come from environment variables, so the same build runs in dev, UAT and prod.
+- **BP23 Health checks.** `/actuator/health/liveness` and `/readiness` let Kubernetes restart a stuck pod and hold traffic until the app is ready.
+- **Pin versions** (`mysql:8.4`, not `latest`) so tests don't change behaviour on their own.
+- **Fail fast** (Enforcer): a clear error at the first step beats a confusing one later.
+- `open-in-view: false`: database work happens only inside service transactions, never while JSON is being written. That avoids hidden extra queries and connections held too long.
+
+**API:**
+
+```http
+GET /actuator/health HTTP/1.1
+Host: localhost:8090
+```
+```http
+HTTP/1.1 200 OK
+Content-Type: application/vnd.spring-boot.actuator.v3+json
+
+{ "status": "UP", "groups": ["liveness", "readiness"] }
+```
+
+```http
+GET /api/v1/accounts HTTP/1.1
+Host: localhost:8090
+```
+```http
+HTTP/1.1 401 Unauthorized
+```
+(The 401 body becomes a Problem Details JSON in Milestone 1.)
+
+**Interview question you could get:**
+> *"Why is your REST API stateless, and why did you disable CSRF?"*
+>
+> Stateless means every request carries its own bearer token, so any instance behind the load balancer can serve it, and scaling or restarting pods never logs users out. CSRF exploits cookies that browsers attach automatically; a mobile client sending a bearer header isn't exposed to it, so the protection is disabled for the token API but kept for the cookie-based admin portal.

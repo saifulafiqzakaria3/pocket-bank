@@ -1,0 +1,33 @@
+# Settings shared by every environment. Environment-specific values come from
+# environment variables (12-factor) or a profile file such as application-dev.yml.
+spring:
+  application:
+    name: pocket-bank
+  datasource:
+    # No defaults here on purpose: production must set these, and a missing
+    # value should stop the app instead of silently using a dev database.
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  jpa:
+    # Don't keep a DB connection open while the HTTP response is written;
+    # all database work happens inside the service layer's transactions.
+    open-in-view: false
+    hibernate:
+      # Flyway owns the schema. Hibernate only checks that entities match it.
+      ddl-auto: validate
+
+server:
+  port: 8090
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # Only expose what's needed; actuator can leak config if over-exposed.
+        include: health,info
+  endpoint:
+    health:
+      # /actuator/health/liveness and /readiness for Kubernetes probes.
+      probes:
+        enabled: true
