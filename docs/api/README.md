@@ -111,6 +111,19 @@ GET /actuator/health HTTP/1.1
 HTTP/1.1 200 OK
 Content-Type: application/vnd.spring-boot.actuator.v3+json
 
+{ "status": "UP", "groups": ["liveness", "readiness"] }
+```
+
+`groups` names the two Kubernetes probes below. Outside `dev` the body never includes `components` (database, disk), so it reveals nothing about the infrastructure.
+
+### `GET /actuator/health/liveness` and `GET /actuator/health/readiness` (M0)
+
+Kubernetes probes: liveness = "restart me if this fails", readiness = "don't send me traffic yet". No authentication.
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/vnd.spring-boot.actuator.v3+json
+
 { "status": "UP" }
 ```
 

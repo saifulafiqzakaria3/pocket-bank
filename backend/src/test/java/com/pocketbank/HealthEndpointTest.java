@@ -2,6 +2,7 @@ package com.pocketbank;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -39,13 +40,30 @@ class HealthEndpointTest {
 
     @Test
     void healthIsPublicAndUp() {
-        ResponseEntity<Map<String, Object>> response = http.get()
-                .uri("/actuator/health")
-                .retrieve()
-                .toEntity(new ParameterizedTypeReference<>() { });
+        ResponseEntity<Map<String, Object>> response = getJson("/actuator/health");
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(response.getBody()).containsEntry("status", "UP");
+        // Exact body, the one documented in docs/api/README.md. Any extra field fails.
+        // "groups" lists the Kubernetes probe URLs (names only, no details).
+        assertThat(response.getBody()).isEqualTo(
+                Map.of("status", "UP", "groups", List.of("liveness", "readiness")));
+    }
+
+    @Test
+    void healthHidesComponentDetailsOutsideDev() {
+        // No profile is active here, like production. Components (db, disk, ping) reveal
+        // the database product and free disk space, so only the dev profile may show them.
+        assertThat(getJson("/actuator/health").getBody()).doesNotContainKey("components");
+    }
+
+    @Test
+    void kubernetesProbesArePublicAndUp() {
+        for (String probe : List.of("/actuator/health/liveness", "/actuator/health/readiness")) {
+            ResponseEntity<Map<String, Object>> response = getJson(probe);
+
+            assertThat(response.getStatusCode()).as(probe).isEqualTo(HttpStatus.OK);
+            assertThat(response.getBody()).as(probe).isEqualTo(Map.of("status", "UP"));
+        }
     }
 
     @Test
@@ -56,5 +74,12 @@ class HealthEndpointTest {
                 .toBodilessEntity();
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    private ResponseEntity<Map<String, Object>> getJson(String uri) {
+        return http.get()
+                .uri(uri)
+                .retrieve()
+                .toEntity(new ParameterizedTypeReference<>() { });
     }
 }

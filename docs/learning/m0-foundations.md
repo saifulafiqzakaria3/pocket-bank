@@ -490,3 +490,25 @@ ports:
 **The fix:** `infra/.env.example` now says: no quotes, no spaces, only letters, digits, `-` and `_`. Inside that set both parsers agree. Your own `infra/.env` already fits.
 
 **Best practice:** when two tools share a config file, either restrict it to the syntax both agree on, or give each tool its own source. Here one shared password file is worth a one-line rule.
+
+---
+
+### test(backend): pin the public health body and the Kubernetes probes
+
+**What we're doing:** review comments 3/5 and 4/5. The health test only checked `containsEntry("status", "UP")`, so extra fields passed.
+
+**What we found:** asserting the exact documented body `{ "status": "UP" }` failed: the real body is `{"status":"UP","groups":["liveness","readiness"]}`, because `probes.enabled: true` registers two health groups and Boot lists their names. The names are harmless (Kubernetes needs the probes in M5), so the docs were wrong, not the app. `docs/api/README.md` now shows the real body and documents both probe URLs.
+
+**New tests in `HealthEndpointTest`:**
+- `healthIsPublicAndUp`: exact body, so any new field fails the test.
+- `healthHidesComponentDetailsOutsideDev`: no `components` key without the dev profile.
+- `kubernetesProbesArePublicAndUp`: `/actuator/health/liveness` and `/readiness` return 200 `{ "status": "UP" }` without auth.
+
+**How we proved the tests bite:** temporarily added `show-details: always` to `application.yml` (the leak the reviewer described). Two tests failed, then the file was restored. This is a hand-made *mutation test*: break the code on purpose, check a test notices.
+
+**Best practice:** test a public contract with exact equality, not "contains". "Contains" can't fail when something extra leaks.
+
+**Interview question you could get:**
+> *"How do you know your tests would catch a regression?"*
+>
+> Break the code on purpose and watch a test fail: by hand for an important rule, or with a mutation-testing tool like PIT for Java, which makes small changes automatically and reports the ones no test noticed.
