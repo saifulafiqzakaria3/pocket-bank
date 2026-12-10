@@ -533,3 +533,18 @@ Maven version ranges: `[` includes, `)` excludes. `[21,22)` = 21.0.0 up to but n
 **How we proved it:** Java 21 → `validate` passes; Java 17 → refused with the new message. No newer JDK is installed, so to prove the upper bound we ran Java 21 with the ceiling forced to 21 (`-Djava.version.below=21`) and the enforcer refused it.
 
 **Best practice (BP22 One source of config):** CI pins Temurin 21; local builds must match it, or "passes on my machine" stops meaning "passes in CI".
+
+---
+
+### chore: close out M0 plan and share Claude tooling
+
+**What we're doing:** ticking the plan's last three steps (publish, PR, merge) and committing two small pieces of Claude Code config so they travel with the repo.
+
+**What changed:**
+- **Plan:** Task 7 Steps 3–5 ticked, with a note on what actually happened: PR #1 merged as a merge commit after a fresh review, commit emails switched to the GitHub no-reply address before the first push, and branch protection left off for now (D28's path-filter trap).
+- **`.claude/launch.json`:** lets the Claude desktop app start the admin dev server (`npm run dev --prefix admin`, port 3000) in its browser pane.
+- **`.claude/skills/pr/`:** the `pr` skill from [mattpocock/skills](https://github.com/mattpocock/skills) (MIT, with `CREDITS.md`). It shapes PR descriptions into Summary (a small diagram or tree), Evidence (before/after), and Merge Danger (one-way or two-way door, blast radius).
+
+**Best practice:**
+- **Rewrite history only before it's public.** Changing the author email changed every commit ID; that was free because nothing had been pushed. After a push, other clones would have the old IDs.
+- **A PR description is evidence, not a changelog.** Reviewers need what changed at a glance, proof it works, and how risky it is to merge; the commit list already exists.

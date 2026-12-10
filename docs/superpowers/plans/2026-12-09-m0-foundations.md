@@ -303,11 +303,11 @@ git add README.md docs
 git commit -m "docs: milestone 0 README, decisions and learning notes"
 ```
 
-- [ ] **Step 3: Ask Saiful before publishing (gate)**
+- [x] **Step 3: Ask Saiful before publishing (gate)**
 
 Ask: create a **public** GitHub repo `pocket-bank` under `saifulafiqzakaria3` and push? Do nothing until he says yes.
 
-- [ ] **Step 4: Publish and open the pull request (after yes)**
+- [x] **Step 4: Publish and open the pull request (after yes)**
 
 ```bash
 gh repo create pocket-bank --public --source . --remote origin
@@ -317,6 +317,8 @@ gh pr create --base main --head m0-foundations --title "Milestone 0: Foundations
 ```
 Expected: PR URL printed; all three CI checks start.
 
-- [ ] **Step 5: Confirm CI is green, merge, protect `main`**
+- [x] **Step 5: Confirm CI is green, merge, protect `main`**
 
 Expected: `backend / verify`, `mobile / checks`, `admin / checks` pass. Merge (squash off; keep the small commits). Then require those three checks on `main` via branch protection (ask before changing repo settings).
+
+> Done 2026-12-11: PR #1 merged as `a4b1d43` (merge commit) after a fresh review; all three checks green. Before publishing, commit emails were rewritten to the GitHub no-reply address. Branch protection: **none for now** (Saiful's choice), because requiring path-filtered checks would block single-app PRs (D28). Revisit with a gate job.
