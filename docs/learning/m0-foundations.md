@@ -470,3 +470,13 @@ ports:
 > *"CI fails but the same command passes locally. Where do you look first?"*
 >
 > At what exists locally but isn't committed: build caches (`.next/`, `target/`), generated files that are git-ignored, environment variables, tool versions. Reproduce from a clean clone; the difference is usually there.
+
+---
+
+### chore(admin): keep admin/.env.example committable
+
+**What we're doing:** review comment 1/5. `admin/.gitignore` had `.env*`, which also matches `.env.example`.
+
+**Why the root rule didn't help:** git applies the `.gitignore` closest to the file last, so `admin/.gitignore`'s `.env*` overrode the root's `!.env.example`. `git check-ignore -v --no-index admin/.env.example` names the rule that wins; it pointed at `admin/.gitignore:34`. After adding `!.env.example` there, it points at the new negation and real `.env` / `.env.local` files stay ignored.
+
+**Best practice:** check ignore rules with `git check-ignore -v` instead of trusting them by eye; nested `.gitignore` files from generators (create-next-app here) quietly change the rules for their folder.

@@ -32,6 +32,8 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+# ...but keep the fake-value template, like every other app in the repo.
+!.env.example
 
 # vercel
 .vercel
