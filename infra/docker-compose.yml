@@ -1,0 +1,40 @@
+# Local development services for Pocket Bank.
+#
+#   cp infra/.env.example infra/.env        # once; then edit the passwords
+#   docker compose -f infra/docker-compose.yml up -d mysql
+#
+# Compose reads variables from infra/.env (next to this file) automatically.
+name: pocketbank
+
+services:
+  mysql:
+    # Pinned to the 8.4 LTS line, same as the Testcontainers tests.
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: pocketbank
+      MYSQL_USER: pocketbank
+      # ${VAR:?message} = stop with this message if VAR is missing or empty.
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in infra/.env (copy infra/.env.example)}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in infra/.env (copy infra/.env.example)}
+    command:
+      # Full Unicode (emoji, Chinese, Tamil, curly quotes). MySQL's old "utf8" is only 3 bytes.
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      # Store and compare all times in UTC; the app converts for display.
+      - --default-time-zone=+00:00
+    ports:
+      # host:container — 3307 on the Mac so it never clashes with a local MySQL on 3306.
+      - "3307:3306"
+    volumes:
+      # Named volume: data survives `docker compose down` (wipe with `down -v`).
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      # 127.0.0.1 (TCP), not "localhost" (socket): during first start MySQL runs a temporary
+      # server without networking, and a socket ping would report healthy too early.
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  mysql-data:

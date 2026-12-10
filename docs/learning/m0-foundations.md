@@ -143,3 +143,90 @@ HTTP/1.1 401 Unauthorized
 > *"Why is your REST API stateless, and why did you disable CSRF?"*
 >
 > Stateless means every request carries its own bearer token, so any instance behind the load balancer can serve it, and scaling or restarting pods never logs users out. CSRF exploits cookies that browsers attach automatically; a mobile client sending a bearer header isn't exposed to it, so the protection is disabled for the token API but kept for the cookie-based admin portal.
+
+---
+
+### chore(infra): MySQL 8.4 via Docker Compose and backend dev profile
+
+**What we're doing:** a long-lived local MySQL 8.4 in Docker on port 3307 (utf8mb4, UTC), and a Spring `dev` profile that connects the backend to it.
+
+**Code walkthrough:**
+
+`infra/docker-compose.yml`
+
+```yaml
+name: pocketbank                 # project name → container "pocketbank-mysql-1"
+services:
+  mysql:
+    image: mysql:8.4             # pinned LTS line
+    environment:
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in infra/.env ...}
+    ports:
+      - "3307:3306"              # HOST:CONTAINER — Mac port 3307 → MySQL's 3306 inside
+    volumes:
+      - mysql-data:/var/lib/mysql   # named volume: data survives `down`; `down -v` wipes it
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+```
+
+- `${VAR}` substitutes a variable from `infra/.env` (Compose loads the `.env` next to the compose file automatically).
+- `${VAR:?message}` stops Compose with `message` if `VAR` is missing or empty. We tested it: without `infra/.env`, `docker compose config` fails with our message.
+- `--wait` on `up` blocks until the healthcheck passes, so scripts and CI never race a half-started database.
+- Healthcheck uses `127.0.0.1` (TCP), not `localhost` (Unix socket). On first start the MySQL image runs a temporary server with networking switched off while it creates users; a socket ping would say "healthy" too early.
+
+`backend/src/main/resources/application-dev.yml`
+
+```yaml
+spring:
+  config:
+    import: optional:file:../infra/.env[.properties]   # read the same file Compose uses
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3307/pocketbank}   # ${A:b} → A if set, else b
+    password: ${DB_PASSWORD:${MYSQL_PASSWORD}}             # defaults can be nested
+```
+
+- **Profiles:** `application-dev.yml` is only loaded when `SPRING_PROFILES_ACTIVE=dev`. It's layered on top of `application.yml`; same keys override.
+- `optional:` = don't fail if the file is missing. `[.properties]` = tell Spring the format, because it can't guess it from the `.env` extension.
+- Order Spring uses (highest wins): environment variables → profile file → `application.yml`. So `DB_URL=... ./mvnw spring-boot:run` still overrides the dev default.
+
+**What we verified:**
+- `GET /actuator/health` → 200 with `db: UP` (the app really reached MySQL on 3307); `/api/v1/accounts` → 401; port 8080 left alone.
+- Server: `utf8mb4`, `utf8mb4_0900_ai_ci`, time zone `+00:00`, DB clock equals UTC.
+- **Found a trap:** the `mysql` command-line client inside the container defaults to *latin1*. `林伟华` was stored as 9 "characters" (mojibake: each UTF-8 byte read as a latin1 character). It *looked* right on screen because the same mistake was reversed on the way out. With `--default-character-set=utf8mb4` it's 3 characters, 9 bytes.
+- The **JDBC driver** the app uses (Connector/J) already sends utf8mb4 and uses a UTC session: `林伟华 🌙` → 5 characters, 14 bytes, identical on read-back. M1's `storesNonAsciiNames` test pins this.
+
+**Best practice:**
+- **BP11 Secrets outside the repo.** Passwords live only in the git-ignored `infra/.env` (random, `chmod 600`). The committed `.env.example` has obviously fake values.
+- **BP22 12-factor config.** Dev defaults sit in a dev-only profile; production supplies `DB_URL`/`DB_USERNAME`/`DB_PASSWORD` and never enables `dev`.
+- **BP12 Least privilege.** The app connects as `pocketbank` (one database), not `root`. Health *details* are shown only in dev; in production they'd reveal infrastructure.
+- **Same database in dev, tests and prod** (MySQL 8.4 everywhere, no H2 in-memory stand-in), so SQL that works locally works in production.
+- **Test what you configure:** reading the settings wasn't enough; storing real non-ASCII names exposed the client-charset trap.
+
+**API:**
+
+```http
+GET /actuator/health HTTP/1.1
+Host: localhost:8090
+```
+```http
+HTTP/1.1 200 OK
+Content-Type: application/vnd.spring-boot.actuator.v3+json
+
+{
+  "status": "UP",
+  "components": {
+    "db": { "status": "UP", "details": { "database": "MySQL", "validationQuery": "isValid()" } },
+    "diskSpace": { "status": "UP" },
+    "livenessState": { "status": "UP" },
+    "readinessState": { "status": "UP" },
+    "ping": { "status": "UP" }
+  },
+  "groups": ["liveness", "readiness"]
+}
+```
+(Dev profile only. Without `dev`, the body is just `{"status":"UP","groups":["liveness","readiness"]}`.)
+
+**Interview question you could get:**
+> *"A customer's name shows as garbage characters in the staff portal but fine in the app. Where do you look?"*
+>
+> Character set at every hop: the column/table charset, the server default, and especially each client connection's charset, because a client declaring latin1 double-encodes UTF-8 and only clients making the same mistake read it back correctly. In MySQL I'd use utf8mb4 end to end (old `utf8` can't hold emoji), check `@@character_set_client` per connection, and compare `CHAR_LENGTH` to `LENGTH` on the bad row to confirm double encoding.

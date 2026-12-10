@@ -30,4 +30,19 @@ Port **8090**. Health check: <http://localhost:8090/actuator/health>.
 JAVA_HOME=$(/usr/libexec/java_home -v 21) ./mvnw spring-boot:test-run
 ```
 
-Running against the Docker Compose database with the `dev` profile is added in Milestone 0, Task 3.
+Against the long-lived Docker Compose database (data survives restarts):
+
+```bash
+# Once: create the git-ignored env file and set your own passwords
+cp ../infra/.env.example ../infra/.env
+
+# Start MySQL 8.4 on localhost:3307 and wait until it's healthy
+docker compose -f ../infra/docker-compose.yml up -d --wait mysql
+
+# Run the API with the dev profile (reads the DB password from ../infra/.env)
+SPRING_PROFILES_ACTIVE=dev JAVA_HOME=$(/usr/libexec/java_home -v 21) ./mvnw spring-boot:run
+```
+
+Override any setting with environment variables: `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`.
+
+Stop MySQL with `docker compose -f ../infra/docker-compose.yml down` (add `-v` to delete its data).
