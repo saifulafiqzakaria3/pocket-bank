@@ -417,3 +417,56 @@ jobs:
 > *"How do you keep architecture decisions from getting lost?"*
 >
 > A short decision record per choice (context, options, decision, trade-off, when to revisit) kept next to the code and updated in the same pull request as the change. It answers "why is it like this?" months later, and the "revisit when" line turns it into a checklist for upgrades.
+
+---
+
+### fix(infra): bind dev MySQL to localhost only
+
+**What we're doing:** the first fresh review of this pull request found that the local database was reachable from the whole Wi-Fi network. This commit closes it.
+
+**What was wrong:** `ports: - "3307:3306"` has no host IP, so Docker listens on `0.0.0.0`, every network interface on the Mac. The `mysql` image also lets `root` log in from any host, and most people keep the example root password from `infra/.env.example`, which is public on GitHub. Anyone on the same café Wi-Fi could have run `mysql -h <your-ip> -P 3307 -uroot -p...` and got full access. From M1 that database holds names, emails and password hashes.
+
+**The fix:** `infra/docker-compose.yml`
+
+```yaml
+ports:
+  - "127.0.0.1:3307:3306"   # host-ip:host-port:container-port; this Mac only
+```
+
+**How we proved it:** before, `docker compose ps` showed `0.0.0.0:3307->3306`. After, it shows `127.0.0.1:3307->3306`; `nc -z <LAN-ip> 3307` is refused and `nc -z 127.0.0.1 3307` connects. The backend's dev URL is `localhost:3307`, so nothing else changes.
+
+**Best practice:**
+- **BP12 Least privilege, for networks too.** Publish a dev service on the narrowest interface that works. Docker's default (all interfaces) fails open.
+- **Example values are public values.** Anything in a committed `.env.example` must be treated as known to attackers; the network boundary is what actually protects a dev database.
+
+**Interview question you could get:**
+> *"What's the difference between `-p 3306:3306` and `-p 127.0.0.1:3306:3306` in Docker?"*
+>
+> The first publishes the port on every interface of the host, so other machines on the network can connect (and on Linux it also bypasses ufw rules, because Docker writes its own iptables rules). The second only accepts connections from the host itself. For dev databases you almost always want the second.
+
+---
+
+### fix(admin): generate Next.js route types before type checking
+
+**What we're doing:** CI's `admin / checks` failed on the first real run with `Cannot find name 'LayoutProps'`. This commit makes `npm run typecheck` work on a fresh checkout.
+
+**What was wrong:** `LayoutProps` is a global type that Next.js generates into `.next/types/` (and wires up through `next-env.d.ts`, which is git-ignored). Locally, `next dev` and `next build` had already created those files, so `tsc --noEmit` passed. CI starts from a clean checkout and runs `typecheck` before `build`, so the types didn't exist yet.
+
+**The fix:** `admin/package.json`
+
+```json
+"typecheck": "next typegen && tsc --noEmit"
+```
+
+`next typegen` writes the route, page and layout types without a full build (about a second).
+
+**How we proved it:** in a clean copy of `admin/` with no `.next/` and no `next-env.d.ts`, the old script failed with the same error as CI; the new one exits 0. Lint, typecheck, test and build all pass in the real folder too.
+
+**Best practice:**
+- **Reproduce CI from a clean checkout.** "Works on my machine" often means "works with my build cache". Test the command in a fresh copy (`git archive HEAD | tar -x`) before trusting a green local run.
+- **Generated files are a build step, not a side effect.** If a check needs generated code, the check's own script should generate it.
+
+**Interview question you could get:**
+> *"CI fails but the same command passes locally. Where do you look first?"*
+>
+> At what exists locally but isn't committed: build caches (`.next/`, `target/`), generated files that are git-ignored, environment variables, tool versions. Reproduce from a clean clone; the difference is usually there.
