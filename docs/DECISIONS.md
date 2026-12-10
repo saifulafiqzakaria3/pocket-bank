@@ -38,6 +38,7 @@ New entries are added as each milestone makes decisions. Status of every entry b
 | [D20](#d20-transfers-only-between-pocket-bank-accounts) | Transfers only between Pocket Bank accounts | Scope |
 | [D21](#d21-mock-otp-outbox-instead-of-sms) | Mock OTP outbox instead of SMS | Scope |
 | [D22](#d22-local-ports-8090-and-3307) | Local ports 8090 and 3307 | Tooling |
+| [D23](#d23-route-files-only-re-export-screens) | Route files only re-export screens | Mobile |
 
 Then: [Known limitations](#known-limitations) · [Future improvements](#future-improvements)
 
@@ -240,6 +241,13 @@ Then: [Known limitations](#known-limitations) · [Future improvements](#future-i
 
 **Decision:** backend on 8090, MySQL on host port 3307.
 **Why:** 8080 and 8081 are commonly taken (another local server, Metro bundler), and 3306 by a locally installed MySQL. Clashing ports waste debugging time.
+
+## D23. Route files only re-export screens
+
+**Context:** Expo Router turns every `.tsx` file under `src/app/` into a route, test files included. A `src/app/index.test.tsx` would become a `/index.test` screen and pull the testing library into the app bundle.
+**Decision:** each file in `src/app/` is a one-line re-export; the real screen and its test sit side by side in `src/features/<feature>/` (for example `WelcomeScreen.tsx` and `WelcomeScreen.test.tsx`).
+**Why:** keeps the "tests next to the file" convention without shipping tests as routes, and keeps screens thin, as the mobile layering asks.
+**Revisit when:** Expo Router ignores test files by default.
 
 ---
 

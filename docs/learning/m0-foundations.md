@@ -230,3 +230,60 @@ Content-Type: application/vnd.spring-boot.actuator.v3+json
 > *"A customer's name shows as garbage characters in the staff portal but fine in the app. Where do you look?"*
 >
 > Character set at every hop: the column/table charset, the server default, and especially each client connection's charset, because a client declaring latin1 double-encodes UTF-8 and only clients making the same mistake read it back correctly. In MySQL I'd use utf8mb4 end to end (old `utf8` can't hold emoji), check `@@character_set_client` per connection, and compare `CHAR_LENGTH` to `LENGTH` on the bad row to confirm double encoding.
+
+---
+
+### feat(mobile): Expo app skeleton with Welcome screen
+
+**What we're doing:** an Expo app (SDK 58, React Native 0.88, New Architecture, TypeScript, Expo Router) in `mobile/` that opens a Welcome screen in the iOS Simulator, with the `lint`, `typecheck`, `test` and `format` scripts CI will call.
+
+**Code walkthrough:**
+
+`mobile/src/app/index.tsx`, the route for `/`:
+
+```tsx
+export { default } from '@/features/welcome/WelcomeScreen';
+```
+
+- **Expo Router is file-based routing:** every file in `src/app/` is a screen; `_layout.tsx` wraps the screens in its folder (here a `Stack`, the native push/pop navigator, with `headerShown: false`).
+- Its matcher takes **every** `.tsx` file there, test files included. That's why the screen lives in `src/features/welcome/` and the route file only re-exports it (decision D23).
+- `@/` is the path alias from `tsconfig.json` (`"@/*": ["./src/*"]`): `@/features/...` means `src/features/...` from any folder depth.
+
+`mobile/src/features/welcome/WelcomeScreen.tsx`
+
+```tsx
+<SafeAreaView style={styles.container}>
+  <Text accessibilityRole="header" style={styles.title}>Pocket Bank</Text>
+  <Text style={styles.tagline}>Banking that fits in your pocket.</Text>
+</SafeAreaView>
+```
+
+- `SafeAreaView` (from `react-native-safe-area-context`) pads content away from the notch, Dynamic Island and home indicator.
+- `accessibilityRole="header"` tells VoiceOver/TalkBack this is a heading (screen-reader users can jump between headings).
+- `StyleSheet.create({...})` declares styles once, outside the render, instead of building a new object every render.
+
+`mobile/src/features/welcome/WelcomeScreen.test.tsx`
+
+```tsx
+await render(<WelcomeScreen />);
+expect(screen.getByRole('header', { name: 'Pocket Bank' })).toBeOnTheScreen();
+```
+
+- React Native Testing Library renders the component in Node (no simulator). `jest-expo` (the preset in `jest.config.js`) mocks Expo's native modules so this works.
+- `getByRole('header', { name })` finds the element the way a screen reader would. If someone removes the accessibility role, the test fails.
+
+Config:
+- `app.config.ts` replaces `app.json`: typed (`ExpoConfig`), and later milestones can read environment variables in it. Name `Pocket Bank`, scheme `pocketbank`, bundle ID / package `dev.pocketbank.app`.
+- `tsconfig.json`: `strict` plus `noUncheckedIndexedAccess` (`arr[0]` is typed `T | undefined`, so you must handle "missing"). `"types": ["jest"]` because **TypeScript 6 no longer loads every `@types/*` package automatically**; without it `describe`/`it` are unknown.
+- `eslint.config.js` adds `eslint-config-prettier` last, so ESLint doesn't argue with Prettier about formatting.
+- `npm run ios` is `expo run:ios` (builds our own dev client), not `expo start --ios` (opens Expo Go, which can't load the Swift/Kotlin module coming in M2). See D2.
+
+**Best practice:**
+- **BP1 Test first.** We watched both tests fail ("Unable to find an element with role: header, name: Pocket Bank") before writing the screen.
+- **BP18 Accessible UI.** The heading has a role, and tests find elements by role and text, like a user would, not by internal IDs.
+- **BP17 Strict TypeScript and lint.** `strict`, `noUncheckedIndexedAccess`, `expo lint` and `tsc --noEmit` scripts are in place before any feature code.
+
+**Interview question you could get:**
+> *"Why do you query by role and text in React Native tests instead of testID?"*
+>
+> Role and text are what users and screen readers see, so the test breaks when real behaviour breaks, and it also checks accessibility. `testID` is invisible to users, so a test can pass while the screen is unreadable to VoiceOver; I keep it for elements with no accessible name.
