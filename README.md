@@ -11,7 +11,7 @@ React Native app · Spring Boot API · Next.js staff portal · MySQL · Docker �
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4-6DB33F?logo=springboot&logoColor=white)
 ![Java](https://img.shields.io/badge/Java-21-ED8B00?logo=openjdk&logoColor=white)
 ![MySQL](https://img.shields.io/badge/MySQL-8.4%20LTS-4479A1?logo=mysql&logoColor=white)
-![Status](https://img.shields.io/badge/status-planning%20done%2C%20M0%20next-orange)
+![Status](https://img.shields.io/badge/status-M0%20done%2C%20M1%20next-orange)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
 </div>
@@ -34,8 +34,8 @@ It's built as a learning project for a Senior Mobile Application Developer role 
 
 | | Feature | Milestone | Status |
 |---|---|---|---|
-| 🏗 | Monorepo, health check, CI for all apps | M0 | ⏳ Next |
-| 🏦 | Register with OTP, password login, accounts, transaction history | M1 | ⏳ Planned |
+| 🏗 | Monorepo, health check, CI for all apps | M0 | ✅ Done |
+| 🏦 | Register with OTP, password login, accounts, transaction history | M1 | ⏳ Next |
 | 🔐 | Device binding, app PIN quick login, optional biometrics, pinning, session lock | M2 | ⏳ Planned |
 | 💸 | Transfers by account or mobile number, signed and idempotent, with limits | M3 | ⏳ Planned |
 | 🧪 | E2E tests, SIT/UAT documents, JMeter load test, VAPT-style report | M4 | ⏳ Planned |
@@ -117,34 +117,52 @@ Why each one, and what else was considered: [docs/DECISIONS.md](docs/DECISIONS.m
 
 ## Getting started
 
-> Available from Milestone 0. Commands are added here as each part lands.
-
 **Prerequisites:** macOS with Xcode, Java 21 (Temurin), Node (version in `.nvmrc`), Docker Desktop. Android Studio for the Android build.
 
+Run each step from the repo root, in its own terminal.
+
 ```bash
-# 1. Database
-cp infra/.env.example infra/.env
-docker compose -f infra/docker-compose.yml --env-file infra/.env up -d mysql
+# 1. Database: MySQL 8.4 on localhost:3307
+cp infra/.env.example infra/.env        # then set your own passwords in infra/.env
+docker compose -f infra/docker-compose.yml up -d --wait mysql
 
-# 2. Backend (http://localhost:8090)
-cd backend && SPRING_PROFILES_ACTIVE=dev ./mvnw spring-boot:run
+# 2. Backend: http://localhost:8090/actuator/health
+cd backend
+SPRING_PROFILES_ACTIVE=dev JAVA_HOME=$(/usr/libexec/java_home -v 21) ./mvnw spring-boot:run
 
-# 3. Mobile app (iOS Simulator)
-cd mobile && npm ci && npx expo run:ios
+# 3. Mobile app in the iOS Simulator (first build takes 5–10 minutes)
+cd mobile && npm ci
+LANG=en_US.UTF-8 npm run ios            # CocoaPods needs a UTF-8 locale
 
-# 4. Staff portal (http://localhost:3000)
+# 4. Staff portal: http://localhost:3000
 cd admin && npm ci && npm run dev
 ```
+
+Each app has its own README with versions and checks: [backend](backend/README.md) · [mobile](mobile/README.md) · [admin](admin/README.md).
+
+### Checks (the same ones CI runs)
+
+| App | Command | CI check |
+|---|---|---|
+| Backend | `cd backend && ./mvnw verify` (needs Docker) | `backend / verify` |
+| Mobile | `cd mobile && npm run lint && npm run typecheck && npm test` | `mobile / checks` |
+| Admin | `cd admin && npm run lint && npm run typecheck && npm test && npm run build` | `admin / checks` |
+
+### Milestone 0: what you'll see
+
+<img src="docs/images/m0-welcome.png" alt="Pocket Bank Welcome screen in the iOS Simulator" width="260">
+
+The app opens a Welcome screen, the backend answers `GET /actuator/health` with `db: UP`, and the staff portal shows its placeholder page.
 
 ## Repository layout
 
 ```
-backend/   Spring Boot API (Maven)
-mobile/    Expo React Native app + native security module
-admin/     Next.js staff portal
-infra/     Docker Compose, Caddy, Kubernetes manifests
-tests/     JMeter and security scan configs
-docs/      decisions, API reference, architecture, testing, security, runbook
+backend/            Spring Boot API (Maven)
+mobile/             Expo React Native app (+ native security module from M2)
+admin/              Next.js staff portal
+infra/              Docker Compose (Caddy and Kubernetes manifests from M2/M5)
+docs/               decisions, API reference, learning notes (testing, security, runbook later)
+.github/workflows/  CI: one workflow per app
 ```
 
 ## Documentation

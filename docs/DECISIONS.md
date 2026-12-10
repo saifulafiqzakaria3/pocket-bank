@@ -39,6 +39,11 @@ New entries are added as each milestone makes decisions. Status of every entry b
 | [D21](#d21-mock-otp-outbox-instead-of-sms) | Mock OTP outbox instead of SMS | Scope |
 | [D22](#d22-local-ports-8090-and-3307) | Local ports 8090 and 3307 | Tooling |
 | [D23](#d23-route-files-only-re-export-screens) | Route files only re-export screens | Mobile |
+| [D24](#d24-the-build-refuses-the-wrong-java) | The build refuses the wrong Java | Backend |
+| [D25](#d25-real-mysql-in-tests-via-testcontainers-not-h2) | Real MySQL in tests via Testcontainers, not H2 | Testing |
+| [D26](#d26-tailwind-css-for-the-staff-portal) | Tailwind CSS for the staff portal | Web |
+| [D27](#d27-vitest-for-the-portal-jest-for-the-app) | Vitest for the portal, Jest for the app | Testing |
+| [D28](#d28-one-ci-workflow-per-app-with-path-filters) | One CI workflow per app, with path filters | CI |
 
 Then: [Known limitations](#known-limitations) · [Future improvements](#future-improvements)
 
@@ -248,6 +253,46 @@ Then: [Known limitations](#known-limitations) · [Future improvements](#future-i
 **Decision:** each file in `src/app/` is a one-line re-export; the real screen and its test sit side by side in `src/features/<feature>/` (for example `WelcomeScreen.tsx` and `WelcomeScreen.test.tsx`).
 **Why:** keeps the "tests next to the file" convention without shipping tests as routes, and keeps screens thin, as the mobile layering asks.
 **Revisit when:** Expo Router ignores test files by default.
+
+## D24. The build refuses the wrong Java
+
+**Context:** this Mac's default Java is 17; the backend needs 21. A wrong JDK fails late with confusing compiler errors.
+**Decision:** the Maven Enforcer plugin requires Java `[21,)` and stops the build with a message that says how to switch (`export JAVA_HOME=$(/usr/libexec/java_home -v 21)`). CI pins Temurin 21 in `setup-java`.
+**Why:** fail fast with a fix, not twenty lines of `invalid target release`.
+**Revisit when:** moving to Java 25 (future improvement 8): change `java.version` once and both the enforcer and the compiler follow.
+
+> **Say it:** "The build checks its own prerequisites, so a new joiner gets 'use Java 21, here's the command' instead of a stack trace."
+
+## D25. Real MySQL in tests via Testcontainers, not H2
+
+**Context:** integration tests need a database. An in-memory H2 is faster to start but is not MySQL.
+**Decision:** Testcontainers starts a real `mysql:8.4` for tests, locally and in CI.
+**Why:** SQL, constraints, locking and character sets behave exactly as in production; H2's "MySQL mode" differs in exactly the places banks care about (row locks, `CHECK`, collation).
+**Trade-off:** tests need Docker and take a few seconds longer to start.
+**Revisit when:** the suite gets slow enough to matter; then reuse one container across test classes rather than switch to H2.
+
+> **Say it:** "I test against the same database engine and version as production, so a passing test means the SQL really works."
+
+## D26. Tailwind CSS for the staff portal
+
+**Decision:** Tailwind CSS (the `create-next-app` default) for the admin portal's styling.
+**Why:** utility classes keep styles next to the markup, no separate CSS files to name and keep in sync; it's the Next.js default, so there's nothing extra to set up or explain.
+**Trade-off:** long `className` strings; a team new to Tailwind has a learning curve.
+**Revisit when:** the portal adopts a component library (for example shadcn/ui, which is itself built on Tailwind).
+
+## D27. Vitest for the portal, Jest for the app
+
+**Decision:** Jest (with the `jest-expo` preset) in `mobile/`, Vitest in `admin/`. Both use Testing Library, so tests read the same.
+**Why:** each is the framework's recommended runner: `jest-expo` mocks Expo's native modules, which Vitest can't; Vitest is faster for a web app and its config shares Vite's.
+**Trade-off:** two test runners to know; small API differences (`vi.fn()` vs `jest.fn()`).
+**Revisit when:** Expo supports Vitest officially.
+
+## D28. One CI workflow per app, with path filters
+
+**Decision:** `backend.yml`, `mobile.yml` and `admin.yml`, each running only when its folder (plus `.nvmrc` or its own workflow file) changes.
+**Why:** a mobile change doesn't wait for the backend's Testcontainers suite; each check's name says which app broke.
+**Trade-off:** a check that a path filter skipped never reports, so GitHub branch protection that *requires* it waits forever. Required checks must be set up with that in mind.
+**Revisit when:** the apps share code (for example generated API types used by both mobile and admin); then that shared folder joins both filters.
 
 ---
 

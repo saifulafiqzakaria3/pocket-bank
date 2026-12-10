@@ -398,3 +398,22 @@ jobs:
 > *"Your CI uses path filters and branch protection requires all three checks. What goes wrong?"*
 >
 > A PR that only touches `mobile/` never triggers the backend workflow, so the required `backend / verify` check stays "Expected — waiting" forever and the PR can't merge. Fixes: require only checks that always run, add a small always-running "gate" job that depends on the others, or skip with a job-level condition instead of a path filter so the check still reports success.
+
+---
+
+### docs: milestone 0 README, decisions and learning notes
+
+**What we're doing:** closing Milestone 0 on paper: README shows M0 done with working run commands and a screenshot, `DECISIONS.md` records every choice made while building it, and the plan's checkboxes match what's in git.
+
+**What changed:**
+- **README:** status badge "M0 done, M1 next"; "Getting started" now matches the real commands (`up -d --wait`, `JAVA_HOME` for Java 21, `LANG=en_US.UTF-8` for CocoaPods); a "Checks" table mapping each local command to its CI check name; the Welcome screenshot.
+- **DECISIONS:** D23 (route files only re-export screens) was added in the mobile commit; this commit adds D24 (build refuses the wrong Java), D25 (real MySQL in tests, not H2), D26 (Tailwind for the portal), D27 (Vitest for the portal, Jest for the app), D28 (one CI workflow per app, and the required-check trap that comes with path filters).
+
+**Best practice:**
+- **Docs are part of done** (roadmap section 7). A README whose commands don't work costs the next person an afternoon; we copied the commands from what actually ran in Tasks 3–5.
+- **Decision records (ADRs).** Each entry says what was considered and when to revisit, so a reviewer sees a choice was made on purpose, not by default.
+
+**Interview question you could get:**
+> *"How do you keep architecture decisions from getting lost?"*
+>
+> A short decision record per choice (context, options, decision, trade-off, when to revisit) kept next to the code and updated in the same pull request as the change. It answers "why is it like this?" months later, and the "revisit when" line turns it into a checklist for upgrades.
