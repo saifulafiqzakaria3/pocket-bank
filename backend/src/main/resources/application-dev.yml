@@ -1,0 +1,21 @@
+# Local development only. Activated with SPRING_PROFILES_ACTIVE=dev.
+# Never enabled in UAT or production.
+spring:
+  config:
+    # Read the same git-ignored file Docker Compose uses, so the DB password lives in
+    # one place. "optional:" = don't fail if it's missing; "[.properties]" = parse
+    # KEY=value lines as properties (Spring can't guess the format from ".env").
+    import: optional:file:../infra/.env[.properties]
+  datasource:
+    # ${A:b} = use A if set, otherwise b. Env vars still win, so you can point
+    # the dev profile at another database without editing this file.
+    url: ${DB_URL:jdbc:mysql://localhost:3307/pocketbank}
+    username: ${DB_USERNAME:pocketbank}
+    password: ${DB_PASSWORD:${MYSQL_PASSWORD}}
+
+management:
+  endpoint:
+    health:
+      # Show each component (db, disk, ping) locally. Production keeps the default
+      # (status only), because details reveal infrastructure to anyone who asks.
+      show-details: always

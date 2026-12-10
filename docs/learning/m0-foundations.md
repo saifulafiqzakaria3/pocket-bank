@@ -50,3 +50,486 @@ indent_size = 4           # Java, Kotlin and Swift conventions use 4 spaces
 > *"How do you keep secrets like API keys out of a mobile app's repo, and what if one leaks?"*
 >
 > Secrets live in environment files that are git-ignored, with `.env.example` templates committed, and CI gets them from its secret store. Anything shipped inside the app binary isn't secret at all, since it can be extracted, so real secrets stay on the server. If one leaks, rotate it immediately (the history is already public), then clean the history and add secret scanning to CI.
+
+---
+
+### feat(backend): Spring Boot 4 skeleton with public health check
+
+**What we're doing:** generating the Spring Boot 4.2.0 backend, locking every URL except the health check, and making the build refuse anything older than Java 21.
+
+**Code walkthrough:**
+
+`SecurityConfig.java`
+
+```java
+@Configuration                       // "this class defines beans" (objects Spring creates and manages)
+public class SecurityConfig {
+
+    @Bean                            // the return value becomes a Spring-managed object
+    SecurityFilterChain apiSecurity(HttpSecurity http) throws Exception {
+        http
+            .csrf(AbstractHttpConfigurer::disable)
+            .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .httpBasic(AbstractHttpConfigurer::disable)
+            .formLogin(AbstractHttpConfigurer::disable)
+            .authorizeHttpRequests(auth -> auth
+                .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll()
+                .anyRequest().authenticated())     // rules are checked top to bottom; first match wins
+            .exceptionHandling(e -> e
+                .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)));
+        return http.build();
+    }
+}
+```
+
+- `s -> s.sessionCreationPolicy(...)` is a **lambda**: a short inline function. Spring passes us a configurer `s` and we call methods on it.
+- `AbstractHttpConfigurer::disable` is a **method reference**: shorthand for `c -> c.disable()`.
+- **Stateless:** the server keeps no login session. Every request carries its own token (from M1), so any server instance can handle any request, which Kubernetes scaling needs.
+- **CSRF disabled:** CSRF attacks trick a browser into sending its *cookies* to your site. Our customer API uses `Authorization: Bearer` headers, which browsers never attach automatically, so CSRF protection adds nothing here. (The admin portal uses cookies, so it keeps CSRF protection.)
+- **Entry point → 401:** without this, a missing token could cause a redirect to a login page, which is useless for a mobile app.
+- Order matters in `authorizeHttpRequests`: the specific `permitAll()` rule must come before the catch-all `anyRequest()`.
+
+`HealthEndpointTest.java`
+
+```java
+@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)   // start the real app on a free port
+@Import(TestcontainersConfiguration.class)                     // plus a real MySQL 8.4 in Docker
+class HealthEndpointTest {
+    @LocalServerPort private int port;                          // Spring injects the chosen port
+    ...
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);   // AssertJ: reads like a sentence
+```
+
+`TestcontainersConfiguration.java`: `@ServiceConnection` tells Spring Boot "point the datasource at this container". No URL or password is written anywhere.
+
+`application.yml`: `url: ${DB_URL}` means "read the environment variable `DB_URL`". There's deliberately no default, so production can't accidentally use a dev database.
+
+`pom.xml`: the Maven Enforcer rule `[${java.version},)` is Maven's range syntax. `[21,)` means "21 inclusive, no upper bound".
+
+**What happened in TDD:** the first run *passed* before we wrote any config. Spring Boot's default security already leaves `/actuator/health` public. The moment we add our own `SecurityFilterChain`, that default switches off. So we wrote the config without the health rule, watched the test fail (`expected 200 but was 401`), then added the rule. The test now protects against someone breaking health in a later change.
+
+**Best practice:**
+- **BP1 Test first.** A test that never failed proves nothing. We made it fail on purpose to prove it can catch the bug.
+- **BP12 Least privilege.** Deny everything by default and open only what's needed. Actuator exposes only `health` and `info`, since endpoints like `env` or `heapdump` can leak secrets.
+- **BP22 12-factor config.** DB settings come from environment variables, so the same build runs in dev, UAT and prod.
+- **BP23 Health checks.** `/actuator/health/liveness` and `/readiness` let Kubernetes restart a stuck pod and hold traffic until the app is ready.
+- **Pin versions** (`mysql:8.4`, not `latest`) so tests don't change behaviour on their own.
+- **Fail fast** (Enforcer): a clear error at the first step beats a confusing one later.
+- `open-in-view: false`: database work happens only inside service transactions, never while JSON is being written. That avoids hidden extra queries and connections held too long.
+
+**API:**
+
+```http
+GET /actuator/health HTTP/1.1
+Host: localhost:8090
+```
+```http
+HTTP/1.1 200 OK
+Content-Type: application/vnd.spring-boot.actuator.v3+json
+
+{ "status": "UP", "groups": ["liveness", "readiness"] }
+```
+
+```http
+GET /api/v1/accounts HTTP/1.1
+Host: localhost:8090
+```
+```http
+HTTP/1.1 401 Unauthorized
+```
+(The 401 body becomes a Problem Details JSON in Milestone 1.)
+
+**Interview question you could get:**
+> *"Why is your REST API stateless, and why did you disable CSRF?"*
+>
+> Stateless means every request carries its own bearer token, so any instance behind the load balancer can serve it, and scaling or restarting pods never logs users out. CSRF exploits cookies that browsers attach automatically; a mobile client sending a bearer header isn't exposed to it, so the protection is disabled for the token API but kept for the cookie-based admin portal.
+
+---
+
+### chore(infra): MySQL 8.4 via Docker Compose and backend dev profile
+
+**What we're doing:** a long-lived local MySQL 8.4 in Docker on port 3307 (utf8mb4, UTC), and a Spring `dev` profile that connects the backend to it.
+
+**Code walkthrough:**
+
+`infra/docker-compose.yml`
+
+```yaml
+name: pocketbank                 # project name → container "pocketbank-mysql-1"
+services:
+  mysql:
+    image: mysql:8.4             # pinned LTS line
+    environment:
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in infra/.env ...}
+    ports:
+      - "3307:3306"              # HOST:CONTAINER — Mac port 3307 → MySQL's 3306 inside
+    volumes:
+      - mysql-data:/var/lib/mysql   # named volume: data survives `down`; `down -v` wipes it
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+```
+
+- `${VAR}` substitutes a variable from `infra/.env` (Compose loads the `.env` next to the compose file automatically).
+- `${VAR:?message}` stops Compose with `message` if `VAR` is missing or empty. We tested it: without `infra/.env`, `docker compose config` fails with our message.
+- `--wait` on `up` blocks until the healthcheck passes, so scripts and CI never race a half-started database.
+- Healthcheck uses `127.0.0.1` (TCP), not `localhost` (Unix socket). On first start the MySQL image runs a temporary server with networking switched off while it creates users; a socket ping would say "healthy" too early.
+
+`backend/src/main/resources/application-dev.yml`
+
+```yaml
+spring:
+  config:
+    import: optional:file:../infra/.env[.properties]   # read the same file Compose uses
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3307/pocketbank}   # ${A:b} → A if set, else b
+    password: ${DB_PASSWORD:${MYSQL_PASSWORD}}             # defaults can be nested
+```
+
+- **Profiles:** `application-dev.yml` is only loaded when `SPRING_PROFILES_ACTIVE=dev`. It's layered on top of `application.yml`; same keys override.
+- `optional:` = don't fail if the file is missing. `[.properties]` = tell Spring the format, because it can't guess it from the `.env` extension.
+- Order Spring uses (highest wins): environment variables → profile file → `application.yml`. So `DB_URL=... ./mvnw spring-boot:run` still overrides the dev default.
+
+**What we verified:**
+- `GET /actuator/health` → 200 with `db: UP` (the app really reached MySQL on 3307); `/api/v1/accounts` → 401; port 8080 left alone.
+- Server: `utf8mb4`, `utf8mb4_0900_ai_ci`, time zone `+00:00`, DB clock equals UTC.
+- **Found a trap:** the `mysql` command-line client inside the container defaults to *latin1*. `林伟华` was stored as 9 "characters" (mojibake: each UTF-8 byte read as a latin1 character). It *looked* right on screen because the same mistake was reversed on the way out. With `--default-character-set=utf8mb4` it's 3 characters, 9 bytes.
+- The **JDBC driver** the app uses (Connector/J) already sends utf8mb4 and uses a UTC session: `林伟华 🌙` → 5 characters, 14 bytes, identical on read-back. M1's `storesNonAsciiNames` test pins this.
+
+**Best practice:**
+- **BP11 Secrets outside the repo.** Passwords live only in the git-ignored `infra/.env` (random, `chmod 600`). The committed `.env.example` has obviously fake values.
+- **BP22 12-factor config.** Dev defaults sit in a dev-only profile; production supplies `DB_URL`/`DB_USERNAME`/`DB_PASSWORD` and never enables `dev`.
+- **BP12 Least privilege.** The app connects as `pocketbank` (one database), not `root`. Health *details* are shown only in dev; in production they'd reveal infrastructure.
+- **Same database in dev, tests and prod** (MySQL 8.4 everywhere, no H2 in-memory stand-in), so SQL that works locally works in production.
+- **Test what you configure:** reading the settings wasn't enough; storing real non-ASCII names exposed the client-charset trap.
+
+**API:**
+
+```http
+GET /actuator/health HTTP/1.1
+Host: localhost:8090
+```
+```http
+HTTP/1.1 200 OK
+Content-Type: application/vnd.spring-boot.actuator.v3+json
+
+{
+  "status": "UP",
+  "components": {
+    "db": { "status": "UP", "details": { "database": "MySQL", "validationQuery": "isValid()" } },
+    "diskSpace": { "status": "UP" },
+    "livenessState": { "status": "UP" },
+    "readinessState": { "status": "UP" },
+    "ping": { "status": "UP" }
+  },
+  "groups": ["liveness", "readiness"]
+}
+```
+(Dev profile only. Without `dev`, the body is just `{"status":"UP","groups":["liveness","readiness"]}`.)
+
+**Interview question you could get:**
+> *"A customer's name shows as garbage characters in the staff portal but fine in the app. Where do you look?"*
+>
+> Character set at every hop: the column/table charset, the server default, and especially each client connection's charset, because a client declaring latin1 double-encodes UTF-8 and only clients making the same mistake read it back correctly. In MySQL I'd use utf8mb4 end to end (old `utf8` can't hold emoji), check `@@character_set_client` per connection, and compare `CHAR_LENGTH` to `LENGTH` on the bad row to confirm double encoding.
+
+---
+
+### feat(mobile): Expo app skeleton with Welcome screen
+
+**What we're doing:** an Expo app (SDK 58, React Native 0.88, New Architecture, TypeScript, Expo Router) in `mobile/` that opens a Welcome screen in the iOS Simulator, with the `lint`, `typecheck`, `test` and `format` scripts CI will call.
+
+**Code walkthrough:**
+
+`mobile/src/app/index.tsx`, the route for `/`:
+
+```tsx
+export { default } from '@/features/welcome/WelcomeScreen';
+```
+
+- **Expo Router is file-based routing:** every file in `src/app/` is a screen; `_layout.tsx` wraps the screens in its folder (here a `Stack`, the native push/pop navigator, with `headerShown: false`).
+- Its matcher takes **every** `.tsx` file there, test files included. That's why the screen lives in `src/features/welcome/` and the route file only re-exports it (decision D23).
+- `@/` is the path alias from `tsconfig.json` (`"@/*": ["./src/*"]`): `@/features/...` means `src/features/...` from any folder depth.
+
+`mobile/src/features/welcome/WelcomeScreen.tsx`
+
+```tsx
+<SafeAreaView style={styles.container}>
+  <Text accessibilityRole="header" style={styles.title}>Pocket Bank</Text>
+  <Text style={styles.tagline}>Banking that fits in your pocket.</Text>
+</SafeAreaView>
+```
+
+- `SafeAreaView` (from `react-native-safe-area-context`) pads content away from the notch, Dynamic Island and home indicator.
+- `accessibilityRole="header"` tells VoiceOver/TalkBack this is a heading (screen-reader users can jump between headings).
+- `StyleSheet.create({...})` declares styles once, outside the render, instead of building a new object every render.
+
+`mobile/src/features/welcome/WelcomeScreen.test.tsx`
+
+```tsx
+await render(<WelcomeScreen />);
+expect(screen.getByRole('header', { name: 'Pocket Bank' })).toBeOnTheScreen();
+```
+
+- React Native Testing Library renders the component in Node (no simulator). `jest-expo` (the preset in `jest.config.js`) mocks Expo's native modules so this works.
+- `getByRole('header', { name })` finds the element the way a screen reader would. If someone removes the accessibility role, the test fails.
+
+Config:
+- `app.config.ts` replaces `app.json`: typed (`ExpoConfig`), and later milestones can read environment variables in it. Name `Pocket Bank`, scheme `pocketbank`, bundle ID / package `dev.pocketbank.app`.
+- `tsconfig.json`: `strict` plus `noUncheckedIndexedAccess` (`arr[0]` is typed `T | undefined`, so you must handle "missing"). `"types": ["jest"]` because **TypeScript 6 no longer loads every `@types/*` package automatically**; without it `describe`/`it` are unknown.
+- `eslint.config.js` adds `eslint-config-prettier` last, so ESLint doesn't argue with Prettier about formatting.
+- `npm run ios` is `expo run:ios` (builds our own dev client), not `expo start --ios` (opens Expo Go, which can't load the Swift/Kotlin module coming in M2). See D2.
+
+**Best practice:**
+- **BP1 Test first.** We watched both tests fail ("Unable to find an element with role: header, name: Pocket Bank") before writing the screen.
+- **BP18 Accessible UI.** The heading has a role, and tests find elements by role and text, like a user would, not by internal IDs.
+- **BP17 Strict TypeScript and lint.** `strict`, `noUncheckedIndexedAccess`, `expo lint` and `tsc --noEmit` scripts are in place before any feature code.
+
+**Interview question you could get:**
+> *"Why do you query by role and text in React Native tests instead of testID?"*
+>
+> Role and text are what users and screen readers see, so the test breaks when real behaviour breaks, and it also checks accessibility. `testID` is invisible to users, so a test can pass while the screen is unreadable to VoiceOver; I keep it for elements with no accessible name.
+
+---
+
+### feat(admin): Next.js admin portal skeleton
+
+**What we're doing:** a Next.js 16 (App Router, TypeScript, Tailwind) staff portal in `admin/` that renders a "Pocket Bank Admin" page on port 3000, with `lint`, `typecheck`, `test` and `build` scripts for CI.
+
+**Code walkthrough:**
+
+`admin/src/app/page.tsx`
+
+```tsx
+export default function Home() {
+  return (
+    <main className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
+      <h1 className="text-3xl font-semibold tracking-tight">Pocket Bank Admin</h1>
+      <p className="text-lg text-zinc-600 dark:text-zinc-400">Staff portal. Sign-in arrives in Milestone 5.</p>
+    </main>
+  );
+}
+```
+
+- **App Router:** the folder path under `src/app/` is the URL; a file named `page.tsx` makes it a page, `layout.tsx` wraps pages. Other files (like `page.test.tsx`) are *not* routes, so tests can sit next to the page, unlike Expo Router (D23).
+- **Server Component** is the default: rendered to HTML on the server, no JavaScript sent for it. Later, staff pages will call the API from the server, so tokens never reach the browser.
+- `className="text-3xl ..."` are **Tailwind** utility classes: each class is one CSS rule (`text-3xl` = font size, `dark:text-zinc-400` = colour in dark mode).
+- `npm run build` showed `○ /  (Static)`: the page has no data, so Next pre-rendered it to static HTML at build time.
+
+`admin/vitest.config.ts` + `vitest.setup.ts`
+
+```ts
+test: { environment: 'jsdom', setupFiles: ['./vitest.setup.ts'] }
+```
+
+- `jsdom` is a browser DOM written in JavaScript, so React can render in Node.
+- The setup file adds jest-dom matchers (`toBeInTheDocument()`) and calls `cleanup()` after each test. Vitest has no global `afterEach` by default, so React Testing Library can't unmount between tests by itself; without it, test 2 would see test 1's DOM.
+- `resolve.alias` repeats the `@/*` → `src/*` alias from `tsconfig.json`; TypeScript's alias is only for type checking, the test runner needs its own.
+
+`admin/src/app/page.test.tsx`
+
+```tsx
+expect(screen.getByRole('heading', { level: 1, name: 'Pocket Bank Admin' })).toBeInTheDocument();
+```
+
+- `level: 1` means it must be an `<h1>`: one main heading per page is what screen readers use to orient.
+
+**What we verified:** the test failed first ("Unable to find an accessible element with the role heading"), then passed; lint, typecheck and production build pass; `next start` on port 3000 served `<title>Pocket Bank Admin</title>` and the `<h1>`.
+
+**Best practice:**
+- **BP1 Test first.** Watched the heading test fail against the generated page before replacing it.
+- **BP18 Accessible UI.** Tested by role and heading level, which checks the page structure screen readers rely on.
+- **BP17 Strict TypeScript and lint in CI.** `strict` TypeScript, `eslint-config-next`, and a production `build` script that CI will run (a build catches errors that dev mode tolerates).
+
+**Interview question you could get:**
+> *"What's the difference between a Server Component and a Client Component in Next.js?"*
+>
+> A Server Component runs only on the server and sends HTML, so it can read secrets and call internal APIs and adds no JavaScript to the page. A Client Component (marked `'use client'`) also runs in the browser, so it's needed for state, effects and event handlers, and anything it uses ends up in the bundle the user downloads.
+
+---
+
+### ci: add backend, mobile and admin workflows
+
+**What we're doing:** three GitHub Actions workflows, one per app, that run the same checks we run locally on every pull request and every push to `main`.
+
+**Code walkthrough:** `.github/workflows/mobile.yml` (the other two have the same shape)
+
+```yaml
+name: mobile                     # workflow name → check shows as "mobile / checks"
+on:
+  pull_request:
+    paths:                       # only run when these change
+      - "mobile/**"
+      - ".nvmrc"                 # a Node upgrade must re-test the app
+      - ".github/workflows/mobile.yml"   # editing the pipeline must test the pipeline
+permissions:
+  contents: read                 # the job's token can read code, nothing else
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true       # new push to the same branch cancels the old run
+jobs:
+  checks:
+    defaults:
+      run:
+        working-directory: mobile   # every `run:` step starts in mobile/
+    steps:
+      - uses: actions/checkout@v7   # @v7 = pinned major version
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc   # same Node as local (26), from one file
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci                   # exact versions from the lock file
+      - run: npm test -- --ci         # `--` passes `--ci` through npm to Jest
+```
+
+- **`paths` filters** keep CI fast in a monorepo: a docs-only change runs nothing; an admin change doesn't wait for the 3-minute backend suite.
+- **`${{ ... }}`** is an Actions expression, evaluated before the job runs. `github.ref` is the branch, e.g. `refs/pull/12/merge`.
+- **`npm ci` vs `npm install`:** `ci` deletes `node_modules` and installs exactly what `package-lock.json` says, failing if the lock file and `package.json` disagree. `install` may update the lock file. CI must test what's committed.
+- **`jest --ci`:** fails on a missing snapshot instead of silently writing a new one.
+- **`backend.yml`** uses `actions/setup-java@v6` (Temurin 21, Maven cache) then `./mvnw -B verify`; `-B` is batch mode (no download progress bars in logs). Testcontainers uses the Docker that GitHub's Ubuntu runners already have.
+- **`admin.yml`** also runs `npm run build`: a production build type-checks and pre-renders pages, catching errors `next dev` tolerates.
+- `timeout-minutes` stops a hung job (e.g. a container that never becomes healthy) from burning the free-tier minutes for 6 hours.
+
+**Best practice:**
+- **BP17 Strict TypeScript and lint in CI.** Lint, type check and tests block a merge, not just a reviewer's memory.
+- **BP12 Least privilege.** `permissions: contents: read` means a compromised dependency running in CI can't push code or edit releases with the job's token.
+- **BP22 One source of config.** Node version comes from `.nvmrc`, Java from the same version the Maven Enforcer requires; local and CI can't drift.
+
+**Interview question you could get:**
+> *"Your CI uses path filters and branch protection requires all three checks. What goes wrong?"*
+>
+> A PR that only touches `mobile/` never triggers the backend workflow, so the required `backend / verify` check stays "Expected — waiting" forever and the PR can't merge. Fixes: require only checks that always run, add a small always-running "gate" job that depends on the others, or skip with a job-level condition instead of a path filter so the check still reports success.
+
+---
+
+### docs: milestone 0 README, decisions and learning notes
+
+**What we're doing:** closing Milestone 0 on paper: README shows M0 done with working run commands and a screenshot, `DECISIONS.md` records every choice made while building it, and the plan's checkboxes match what's in git.
+
+**What changed:**
+- **README:** status badge "M0 done, M1 next"; "Getting started" now matches the real commands (`up -d --wait`, `JAVA_HOME` for Java 21, `LANG=en_US.UTF-8` for CocoaPods); a "Checks" table mapping each local command to its CI check name; the Welcome screenshot.
+- **DECISIONS:** D23 (route files only re-export screens) was added in the mobile commit; this commit adds D24 (build refuses the wrong Java), D25 (real MySQL in tests, not H2), D26 (Tailwind for the portal), D27 (Vitest for the portal, Jest for the app), D28 (one CI workflow per app, and the required-check trap that comes with path filters).
+
+**Best practice:**
+- **Docs are part of done** (roadmap section 7). A README whose commands don't work costs the next person an afternoon; we copied the commands from what actually ran in Tasks 3–5.
+- **Decision records (ADRs).** Each entry says what was considered and when to revisit, so a reviewer sees a choice was made on purpose, not by default.
+
+**Interview question you could get:**
+> *"How do you keep architecture decisions from getting lost?"*
+>
+> A short decision record per choice (context, options, decision, trade-off, when to revisit) kept next to the code and updated in the same pull request as the change. It answers "why is it like this?" months later, and the "revisit when" line turns it into a checklist for upgrades.
+
+---
+
+### fix(infra): bind dev MySQL to localhost only
+
+**What we're doing:** the first fresh review of this pull request found that the local database was reachable from the whole Wi-Fi network. This commit closes it.
+
+**What was wrong:** `ports: - "3307:3306"` has no host IP, so Docker listens on `0.0.0.0`, every network interface on the Mac. The `mysql` image also lets `root` log in from any host, and most people keep the example root password from `infra/.env.example`, which is public on GitHub. Anyone on the same café Wi-Fi could have run `mysql -h <your-ip> -P 3307 -uroot -p...` and got full access. From M1 that database holds names, emails and password hashes.
+
+**The fix:** `infra/docker-compose.yml`
+
+```yaml
+ports:
+  - "127.0.0.1:3307:3306"   # host-ip:host-port:container-port; this Mac only
+```
+
+**How we proved it:** before, `docker compose ps` showed `0.0.0.0:3307->3306`. After, it shows `127.0.0.1:3307->3306`; `nc -z <LAN-ip> 3307` is refused and `nc -z 127.0.0.1 3307` connects. The backend's dev URL is `localhost:3307`, so nothing else changes.
+
+**Best practice:**
+- **BP12 Least privilege, for networks too.** Publish a dev service on the narrowest interface that works. Docker's default (all interfaces) fails open.
+- **Example values are public values.** Anything in a committed `.env.example` must be treated as known to attackers; the network boundary is what actually protects a dev database.
+
+**Interview question you could get:**
+> *"What's the difference between `-p 3306:3306` and `-p 127.0.0.1:3306:3306` in Docker?"*
+>
+> The first publishes the port on every interface of the host, so other machines on the network can connect (and on Linux it also bypasses ufw rules, because Docker writes its own iptables rules). The second only accepts connections from the host itself. For dev databases you almost always want the second.
+
+---
+
+### fix(admin): generate Next.js route types before type checking
+
+**What we're doing:** CI's `admin / checks` failed on the first real run with `Cannot find name 'LayoutProps'`. This commit makes `npm run typecheck` work on a fresh checkout.
+
+**What was wrong:** `LayoutProps` is a global type that Next.js generates into `.next/types/` (and wires up through `next-env.d.ts`, which is git-ignored). Locally, `next dev` and `next build` had already created those files, so `tsc --noEmit` passed. CI starts from a clean checkout and runs `typecheck` before `build`, so the types didn't exist yet.
+
+**The fix:** `admin/package.json`
+
+```json
+"typecheck": "next typegen && tsc --noEmit"
+```
+
+`next typegen` writes the route, page and layout types without a full build (about a second).
+
+**How we proved it:** in a clean copy of `admin/` with no `.next/` and no `next-env.d.ts`, the old script failed with the same error as CI; the new one exits 0. Lint, typecheck, test and build all pass in the real folder too.
+
+**Best practice:**
+- **Reproduce CI from a clean checkout.** "Works on my machine" often means "works with my build cache". Test the command in a fresh copy (`git archive HEAD | tar -x`) before trusting a green local run.
+- **Generated files are a build step, not a side effect.** If a check needs generated code, the check's own script should generate it.
+
+**Interview question you could get:**
+> *"CI fails but the same command passes locally. Where do you look first?"*
+>
+> At what exists locally but isn't committed: build caches (`.next/`, `target/`), generated files that are git-ignored, environment variables, tool versions. Reproduce from a clean clone; the difference is usually there.
+
+---
+
+### chore(admin): keep admin/.env.example committable
+
+**What we're doing:** review comment 1/5. `admin/.gitignore` had `.env*`, which also matches `.env.example`.
+
+**Why the root rule didn't help:** git applies the `.gitignore` closest to the file last, so `admin/.gitignore`'s `.env*` overrode the root's `!.env.example`. `git check-ignore -v --no-index admin/.env.example` names the rule that wins; it pointed at `admin/.gitignore:34`. After adding `!.env.example` there, it points at the new negation and real `.env` / `.env.local` files stay ignored.
+
+**Best practice:** check ignore rules with `git check-ignore -v` instead of trusting them by eye; nested `.gitignore` files from generators (create-next-app here) quietly change the rules for their folder.
+
+---
+
+### docs(infra): state the format infra/.env must use
+
+**What we're doing:** review comment 2/5. One file, two parsers: Docker Compose reads `infra/.env` with dotenv rules (strips quotes, expands `$VAR`); Spring imports it in `application-dev.yml` as Java `.properties` (keeps quotes, `\` is an escape). `MYSQL_PASSWORD="s3cret"` would give MySQL `s3cret` and Spring `"s3cret"`, so login fails with `Access denied`.
+
+**The fix:** `infra/.env.example` now says: no quotes, no spaces, only letters, digits, `-` and `_`. Inside that set both parsers agree. Your own `infra/.env` already fits.
+
+**Best practice:** when two tools share a config file, either restrict it to the syntax both agree on, or give each tool its own source. Here one shared password file is worth a one-line rule.
+
+---
+
+### test(backend): pin the public health body and the Kubernetes probes
+
+**What we're doing:** review comments 3/5 and 4/5. The health test only checked `containsEntry("status", "UP")`, so extra fields passed.
+
+**What we found:** asserting the exact documented body `{ "status": "UP" }` failed: the real body is `{"status":"UP","groups":["liveness","readiness"]}`, because `probes.enabled: true` registers two health groups and Boot lists their names. The names are harmless (Kubernetes needs the probes in M5), so the docs were wrong, not the app. `docs/api/README.md` now shows the real body and documents both probe URLs.
+
+**New tests in `HealthEndpointTest`:**
+- `healthIsPublicAndUp`: exact body, so any new field fails the test.
+- `healthHidesComponentDetailsOutsideDev`: no `components` key without the dev profile.
+- `kubernetesProbesArePublicAndUp`: `/actuator/health/liveness` and `/readiness` return 200 `{ "status": "UP" }` without auth.
+
+**How we proved the tests bite:** temporarily added `show-details: always` to `application.yml` (the leak the reviewer described). Two tests failed, then the file was restored. This is a hand-made *mutation test*: break the code on purpose, check a test notices.
+
+**Best practice:** test a public contract with exact equality, not "contains". "Contains" can't fail when something extra leaks.
+
+**Interview question you could get:**
+> *"How do you know your tests would catch a regression?"*
+>
+> Break the code on purpose and watch a test fail: by hand for an important rule, or with a mutation-testing tool like PIT for Java, which makes small changes automatically and reports the ones no test noticed.
+
+---
+
+### build(backend): accept Java 21 only
+
+**What we're doing:** review comment 5/5. The plan's Global Constraints say "Java 21 only; the build must refuse other versions", but Task 2 wrote the enforcer range as `[21,)`, which accepts 22, 25 and later.
+
+**The fix:** `backend/pom.xml`
+
+```xml
+<java.version>21</java.version>
+<java.version.below>22</java.version.below>
+...
+<version>[${java.version},${java.version.below})</version>
+```
+
+Maven version ranges: `[` includes, `)` excludes. `[21,22)` = 21.0.0 up to but not including 22, so 21.0.13 passes. The plan, D24 and `backend/README.md` now say the same thing.
+
+**How we proved it:** Java 21 → `validate` passes; Java 17 → refused with the new message. No newer JDK is installed, so to prove the upper bound we ran Java 21 with the ceiling forced to 21 (`-Djava.version.below=21`) and the enforcer refused it.
+
+**Best practice (BP22 One source of config):** CI pins Temurin 21; local builds must match it, or "passes on my machine" stops meaning "passes in CI".
