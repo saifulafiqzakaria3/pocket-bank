@@ -287,3 +287,59 @@ Config:
 > *"Why do you query by role and text in React Native tests instead of testID?"*
 >
 > Role and text are what users and screen readers see, so the test breaks when real behaviour breaks, and it also checks accessibility. `testID` is invisible to users, so a test can pass while the screen is unreadable to VoiceOver; I keep it for elements with no accessible name.
+
+---
+
+### feat(admin): Next.js admin portal skeleton
+
+**What we're doing:** a Next.js 16 (App Router, TypeScript, Tailwind) staff portal in `admin/` that renders a "Pocket Bank Admin" page on port 3000, with `lint`, `typecheck`, `test` and `build` scripts for CI.
+
+**Code walkthrough:**
+
+`admin/src/app/page.tsx`
+
+```tsx
+export default function Home() {
+  return (
+    <main className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
+      <h1 className="text-3xl font-semibold tracking-tight">Pocket Bank Admin</h1>
+      <p className="text-lg text-zinc-600 dark:text-zinc-400">Staff portal. Sign-in arrives in Milestone 5.</p>
+    </main>
+  );
+}
+```
+
+- **App Router:** the folder path under `src/app/` is the URL; a file named `page.tsx` makes it a page, `layout.tsx` wraps pages. Other files (like `page.test.tsx`) are *not* routes, so tests can sit next to the page, unlike Expo Router (D23).
+- **Server Component** is the default: rendered to HTML on the server, no JavaScript sent for it. Later, staff pages will call the API from the server, so tokens never reach the browser.
+- `className="text-3xl ..."` are **Tailwind** utility classes: each class is one CSS rule (`text-3xl` = font size, `dark:text-zinc-400` = colour in dark mode).
+- `npm run build` showed `○ /  (Static)`: the page has no data, so Next pre-rendered it to static HTML at build time.
+
+`admin/vitest.config.ts` + `vitest.setup.ts`
+
+```ts
+test: { environment: 'jsdom', setupFiles: ['./vitest.setup.ts'] }
+```
+
+- `jsdom` is a browser DOM written in JavaScript, so React can render in Node.
+- The setup file adds jest-dom matchers (`toBeInTheDocument()`) and calls `cleanup()` after each test. Vitest has no global `afterEach` by default, so React Testing Library can't unmount between tests by itself; without it, test 2 would see test 1's DOM.
+- `resolve.alias` repeats the `@/*` → `src/*` alias from `tsconfig.json`; TypeScript's alias is only for type checking, the test runner needs its own.
+
+`admin/src/app/page.test.tsx`
+
+```tsx
+expect(screen.getByRole('heading', { level: 1, name: 'Pocket Bank Admin' })).toBeInTheDocument();
+```
+
+- `level: 1` means it must be an `<h1>`: one main heading per page is what screen readers use to orient.
+
+**What we verified:** the test failed first ("Unable to find an accessible element with the role heading"), then passed; lint, typecheck and production build pass; `next start` on port 3000 served `<title>Pocket Bank Admin</title>` and the `<h1>`.
+
+**Best practice:**
+- **BP1 Test first.** Watched the heading test fail against the generated page before replacing it.
+- **BP18 Accessible UI.** Tested by role and heading level, which checks the page structure screen readers rely on.
+- **BP17 Strict TypeScript and lint in CI.** `strict` TypeScript, `eslint-config-next`, and a production `build` script that CI will run (a build catches errors that dev mode tolerates).
+
+**Interview question you could get:**
+> *"What's the difference between a Server Component and a Client Component in Next.js?"*
+>
+> A Server Component runs only on the server and sends HTML, so it can read secrets and call internal APIs and adds no JavaScript to the page. A Client Component (marked `'use client'`) also runs in the browser, so it's needed for state, effects and event handlers, and anything it uses ends up in the bundle the user downloads.
