@@ -28,6 +28,8 @@
 	</scm>
 	<properties>
 		<java.version>21</java.version>
+		<!-- Exclusive upper bound for the enforcer: Java 21 only, not 22, 25 or later. -->
+		<java.version.below>22</java.version.below>
 	</properties>
 	<dependencies>
 		<dependency>
@@ -139,8 +141,8 @@
 						<configuration>
 							<rules>
 								<requireJavaVersion>
-									<version>[${java.version},)</version>
-									<message>Pocket Bank needs Java ${java.version} or newer. Run: export JAVA_HOME=$(/usr/libexec/java_home -v ${java.version})</message>
+									<version>[${java.version},${java.version.below})</version>
+									<message>Pocket Bank needs Java ${java.version} exactly (not older, not newer; CI uses ${java.version}). Run: export JAVA_HOME=$(/usr/libexec/java_home -v ${java.version})</message>
 								</requireJavaVersion>
 							</rules>
 						</configuration>

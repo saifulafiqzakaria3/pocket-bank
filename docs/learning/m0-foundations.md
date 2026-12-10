@@ -512,3 +512,24 @@ ports:
 > *"How do you know your tests would catch a regression?"*
 >
 > Break the code on purpose and watch a test fail: by hand for an important rule, or with a mutation-testing tool like PIT for Java, which makes small changes automatically and reports the ones no test noticed.
+
+---
+
+### build(backend): accept Java 21 only
+
+**What we're doing:** review comment 5/5. The plan's Global Constraints say "Java 21 only; the build must refuse other versions", but Task 2 wrote the enforcer range as `[21,)`, which accepts 22, 25 and later.
+
+**The fix:** `backend/pom.xml`
+
+```xml
+<java.version>21</java.version>
+<java.version.below>22</java.version.below>
+...
+<version>[${java.version},${java.version.below})</version>
+```
+
+Maven version ranges: `[` includes, `)` excludes. `[21,22)` = 21.0.0 up to but not including 22, so 21.0.13 passes. The plan, D24 and `backend/README.md` now say the same thing.
+
+**How we proved it:** Java 21 → `validate` passes; Java 17 → refused with the new message. No newer JDK is installed, so to prove the upper bound we ran Java 21 with the ceiling forced to 21 (`-Djava.version.below=21`) and the enforcer refused it.
+
+**Best practice (BP22 One source of config):** CI pins Temurin 21; local builds must match it, or "passes on my machine" stops meaning "passes in CI".

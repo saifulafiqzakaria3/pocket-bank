@@ -257,9 +257,9 @@ Then: [Known limitations](#known-limitations) · [Future improvements](#future-i
 ## D24. The build refuses the wrong Java
 
 **Context:** this Mac's default Java is 17; the backend needs 21. A wrong JDK fails late with confusing compiler errors.
-**Decision:** the Maven Enforcer plugin requires Java `[21,)` and stops the build with a message that says how to switch (`export JAVA_HOME=$(/usr/libexec/java_home -v 21)`). CI pins Temurin 21 in `setup-java`.
+**Decision:** the Maven Enforcer plugin requires Java `[21,22)` (21 only: older fails to compile, newer could behave differently from CI) and stops the build with a message that says how to switch (`export JAVA_HOME=$(/usr/libexec/java_home -v 21)`). CI pins Temurin 21 in `setup-java`.
 **Why:** fail fast with a fix, not twenty lines of `invalid target release`.
-**Revisit when:** moving to Java 25 (future improvement 8): change `java.version` once and both the enforcer and the compiler follow.
+**Revisit when:** moving to Java 25 (future improvement 8): change `java.version` and `java.version.below` in `pom.xml`; the enforcer and the compiler follow.
 
 > **Say it:** "The build checks its own prerequisites, so a new joiner gets 'use Java 21, here's the command' instead of a stack trace."
 

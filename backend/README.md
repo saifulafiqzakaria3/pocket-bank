@@ -6,7 +6,7 @@ Spring Boot REST API for Pocket Bank. See the [main README](../README.md) for th
 
 | Tool | Version | Pinned in |
 |---|---|---|
-| Java | 21 (Eclipse Temurin) | `pom.xml` `java.version` + Maven Enforcer `[21,)` |
+| Java | 21 (Eclipse Temurin) | `pom.xml` `java.version` + Maven Enforcer `[21,22)` (21 only) |
 | Spring Boot | 4.2.0 | `pom.xml` parent |
 | Maven | 3.10.2 | `.mvn/wrapper/maven-wrapper.properties` (run `./mvnw`, no install needed) |
 | MySQL | 8.4 LTS | `TestcontainersConfiguration` (tests), `infra/docker-compose.yml` (dev) |

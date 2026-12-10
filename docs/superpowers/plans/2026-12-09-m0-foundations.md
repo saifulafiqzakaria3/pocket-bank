@@ -107,14 +107,14 @@ Expected: FAIL. `healthIsPublicAndUp` gets 401 (Spring Security locks everything
 
 `SecurityConfig#apiSecurity`: stateless sessions; CSRF disabled (the customer API uses bearer tokens, not cookies); `GET /actuator/health` and `/actuator/health/**` permitted; everything else authenticated; OAuth2 resource server left unconfigured until M1 (use `httpBasic` disabled, `exceptionHandling` returning 401).
 `application.yml`: `spring.application.name=pocket-bank`; `server.port=8090`; `spring.jpa.open-in-view=false`; `spring.jpa.hibernate.ddl-auto=validate`; `management.endpoints.web.exposure.include=health,info`; `management.endpoint.health.probes.enabled=true`. Datasource from `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` (dev defaults in `application-dev.yml`, Task 3).
-Add `maven-enforcer-plugin` with `requireJavaVersion` `[21,)` to `pom.xml`.
+Add `maven-enforcer-plugin` with `requireJavaVersion` `[21,22)` to `pom.xml` (Java 21 only, per Global Constraints; first written as `[21,)`, corrected after review).
 
 - [x] **Step 6: Run tests, then prove the Java guard works**
 
 Run: `JAVA_HOME=$(/usr/libexec/java_home -v 21) ./mvnw -q verify`
 Expected: `BUILD SUCCESS`, 2 tests passed.
 Run: `JAVA_HOME=$(/usr/libexec/java_home -v 17) ./mvnw -q validate`
-Expected: FAIL with a message from the enforcer that Java 17 is not in the allowed range `[21,)`.
+Expected: FAIL with a message from the enforcer that Java 17 is not in the allowed range `[21,22)`.
 
 - [x] **Step 7: Commit**
 
