@@ -480,3 +480,13 @@ ports:
 **Why the root rule didn't help:** git applies the `.gitignore` closest to the file last, so `admin/.gitignore`'s `.env*` overrode the root's `!.env.example`. `git check-ignore -v --no-index admin/.env.example` names the rule that wins; it pointed at `admin/.gitignore:34`. After adding `!.env.example` there, it points at the new negation and real `.env` / `.env.local` files stay ignored.
 
 **Best practice:** check ignore rules with `git check-ignore -v` instead of trusting them by eye; nested `.gitignore` files from generators (create-next-app here) quietly change the rules for their folder.
+
+---
+
+### docs(infra): state the format infra/.env must use
+
+**What we're doing:** review comment 2/5. One file, two parsers: Docker Compose reads `infra/.env` with dotenv rules (strips quotes, expands `$VAR`); Spring imports it in `application-dev.yml` as Java `.properties` (keeps quotes, `\` is an escape). `MYSQL_PASSWORD="s3cret"` would give MySQL `s3cret` and Spring `"s3cret"`, so login fails with `Access denied`.
+
+**The fix:** `infra/.env.example` now says: no quotes, no spaces, only letters, digits, `-` and `_`. Inside that set both parsers agree. Your own `infra/.env` already fits.
+
+**Best practice:** when two tools share a config file, either restrict it to the syntax both agree on, or give each tool its own source. Here one shared password file is worth a one-line rule.
