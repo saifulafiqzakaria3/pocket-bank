@@ -343,3 +343,58 @@ expect(screen.getByRole('heading', { level: 1, name: 'Pocket Bank Admin' })).toB
 > *"What's the difference between a Server Component and a Client Component in Next.js?"*
 >
 > A Server Component runs only on the server and sends HTML, so it can read secrets and call internal APIs and adds no JavaScript to the page. A Client Component (marked `'use client'`) also runs in the browser, so it's needed for state, effects and event handlers, and anything it uses ends up in the bundle the user downloads.
+
+---
+
+### ci: add backend, mobile and admin workflows
+
+**What we're doing:** three GitHub Actions workflows, one per app, that run the same checks we run locally on every pull request and every push to `main`.
+
+**Code walkthrough:** `.github/workflows/mobile.yml` (the other two have the same shape)
+
+```yaml
+name: mobile                     # workflow name → check shows as "mobile / checks"
+on:
+  pull_request:
+    paths:                       # only run when these change
+      - "mobile/**"
+      - ".nvmrc"                 # a Node upgrade must re-test the app
+      - ".github/workflows/mobile.yml"   # editing the pipeline must test the pipeline
+permissions:
+  contents: read                 # the job's token can read code, nothing else
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true       # new push to the same branch cancels the old run
+jobs:
+  checks:
+    defaults:
+      run:
+        working-directory: mobile   # every `run:` step starts in mobile/
+    steps:
+      - uses: actions/checkout@v7   # @v7 = pinned major version
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc   # same Node as local (26), from one file
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci                   # exact versions from the lock file
+      - run: npm test -- --ci         # `--` passes `--ci` through npm to Jest
+```
+
+- **`paths` filters** keep CI fast in a monorepo: a docs-only change runs nothing; an admin change doesn't wait for the 3-minute backend suite.
+- **`${{ ... }}`** is an Actions expression, evaluated before the job runs. `github.ref` is the branch, e.g. `refs/pull/12/merge`.
+- **`npm ci` vs `npm install`:** `ci` deletes `node_modules` and installs exactly what `package-lock.json` says, failing if the lock file and `package.json` disagree. `install` may update the lock file. CI must test what's committed.
+- **`jest --ci`:** fails on a missing snapshot instead of silently writing a new one.
+- **`backend.yml`** uses `actions/setup-java@v6` (Temurin 21, Maven cache) then `./mvnw -B verify`; `-B` is batch mode (no download progress bars in logs). Testcontainers uses the Docker that GitHub's Ubuntu runners already have.
+- **`admin.yml`** also runs `npm run build`: a production build type-checks and pre-renders pages, catching errors `next dev` tolerates.
+- `timeout-minutes` stops a hung job (e.g. a container that never becomes healthy) from burning the free-tier minutes for 6 hours.
+
+**Best practice:**
+- **BP17 Strict TypeScript and lint in CI.** Lint, type check and tests block a merge, not just a reviewer's memory.
+- **BP12 Least privilege.** `permissions: contents: read` means a compromised dependency running in CI can't push code or edit releases with the job's token.
+- **BP22 One source of config.** Node version comes from `.nvmrc`, Java from the same version the Maven Enforcer requires; local and CI can't drift.
+
+**Interview question you could get:**
+> *"Your CI uses path filters and branch protection requires all three checks. What goes wrong?"*
+>
+> A PR that only touches `mobile/` never triggers the backend workflow, so the required `backend / verify` check stays "Expected — waiting" forever and the PR can't merge. Fixes: require only checks that always run, add a small always-running "gate" job that depends on the others, or skip with a job-level condition instead of a path filter so the check still reports success.
