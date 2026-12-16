@@ -15,22 +15,22 @@
 
 **Pocket Bank** is a small but realistic digital bank: a customer mobile app, the backend that holds accounts and moves money, and an admin web portal for bank staff.
 
-It is a portfolio and learning project. The goal is to get hands-on with the work described in a **Senior Mobile Application Developer** job description at a Malaysian bank, and to have real stories and real code to talk about in the interview.
+It is a portfolio and learning project. The goal is to get hands-on with building a secure, reliable mobile product end to end: the app, its backend, its staff portal, and the testing and delivery around them.
 
-Every feature is chosen because it maps to a line in that job description. The money is fake, but the engineering is done the way a bank would expect: secure login, a transfer that can never charge twice, tests at every level, a CI pipeline, and the documents a bank needs before handing a system over to its support team.
+Every feature is chosen because it teaches a skill that production apps need. The money is fake, but the engineering is done the way a bank would expect: secure login, a transfer that can never charge twice, tests at every level, a CI pipeline, and the documents a bank needs before handing a system over to its support team.
 
 ### Who it is for
 
 | Reader | What they should get from it |
 |---|---|
-| **Saiful** (owner) | Hands-on understanding of every part, written up so it can be revised before the interview |
-| **Interviewers / GitHub visitors** | A clear README, an architecture they can follow in two minutes, and proof of banking-grade decisions |
+| **Saiful** (owner) | Hands-on understanding of every part, written up so it can be revised later |
+| **GitHub visitors** | A clear README, an architecture they can follow in two minutes, and proof of banking-grade decisions |
 
 ### How we work *(agreed)*
 
 - Claude writes the code. Saiful does not have time to write it.
 - Work is committed **piece by piece**. Before each step Claude says what we are about to do and how.
-- Before each commit Claude explains the code, including the syntax (for example React hooks such as `useEffect`, or Spring annotations such as `@Transactional`), so Saiful can answer interview questions about it.
+- Before each commit Claude explains the code, including the syntax (for example React hooks such as `useEffect`, or Spring annotations such as `@Transactional`), so Saiful can explain every part of it.
 - *(agreed)* All code follows established best practices, and every explanation names the practice and says **why** it is best practice (what goes wrong without it).
 - *(agreed)* Every API endpoint is documented with an example **request and response**: method, path, headers and JSON body, plus at least one error response. These live in `docs/api/` and in the commit explanation.
 - *(builder's call)* Each explanation is also saved into `docs/learning/` so it can be re-read later as revision notes.
@@ -82,7 +82,7 @@ Every feature is chosen because it maps to a line in that job description. The m
 | `kind` not installed | Installed in Milestone 5 only. |
 | Free tools only | GitHub Actions free tier, open-source scanners, no paid RASP or app-shielding SDK. |
 | Public GitHub repo | No secrets committed; local secrets live in git-ignored `.env` files. |
-| Interview date not fixed | Milestones are ordered so the most interview-relevant work (core app + security) is finished first. |
+| Limited evenings | Milestones are ordered so the most important work (core app + security) is finished first. |
 
 ---
 
@@ -94,8 +94,8 @@ Every feature is chosen because it maps to a line in that job description. The m
 |---|---|---|---|
 | **A** | **Expo (development build) + Spring Boot + Next.js, one monorepo** | Current React Native recommendation, fast setup, native modules still possible. Expo generates the `ios/` and `android/` folders, so less hand-editing of Podfile/Gradle. | **Chosen** |
 | B | Bare React Native CLI instead of Expo | More time inside `ios/` and `android/`, closer to many bank codebases, but about 30% slower and harder upgrades. | Rejected: time |
-| C | Angular for the admin portal | Covers "Angular 2+" in the JD, but adds a second frontend framework to explain. | Rejected: focus |
-| — | Node.js backend | Faster to build, but misses the Java/J2EE line in the JD. | Rejected: JD fit |
+| C | Angular for the admin portal | Shows a second frontend framework, but that is one more to learn and explain. | Rejected: focus |
+| — | Node.js backend | Faster to build, but Java is one of the skills this project sets out to practise. | Rejected: project goals |
 | — | Separate repos per part | Realistic for banks, but scatters the portfolio. | Rejected: discoverability |
 
 ### 4.2 Backend framework *(chosen: Spring Boot 4)*
@@ -108,7 +108,7 @@ Java 21 is the long-term-support version banks are moving to now, and it has eve
 
 ### 4.4 Database *(chosen: MySQL 8.4 LTS)*
 
-MySQL is named in the JD. PostgreSQL was the first pick for its strictness, but everything this project needs works in MySQL 8.4: `DECIMAL(19,2)`, check constraints, window functions, row locking, Testcontainers. JPA and Flyway keep the code mostly database-neutral.
+MySQL is one of the technologies this project sets out to practise. PostgreSQL was the first pick for its strictness, but everything this project needs works in MySQL 8.4: `DECIMAL(19,2)`, check constraints, window functions, row locking, Testcontainers. JPA and Flyway keep the code mostly database-neutral.
 
 ### 4.5 Build tool *(builder's call: Maven)*
 
@@ -170,7 +170,7 @@ flowchart LR
 
 | Layer | Technology | What it is, in plain words | Why this one |
 |---|---|---|---|
-| Mobile framework | **React Native** (New Architecture, Hermes) via **Expo SDK** (latest at setup, 58 at time of writing) with a **development build** | Write the app once in TypeScript, run it as a real native app on iOS and Android | Covers React Native, TypeScript, iOS and Android in the JD |
+| Mobile framework | **React Native** (New Architecture, Hermes) via **Expo SDK** (latest at setup, 58 at time of writing) with a **development build** | Write the app once in TypeScript, run it as a real native app on iOS and Android | One codebase for iOS and Android, in TypeScript |
 | Navigation | **Expo Router** | Screens are files in `src/app/`; the folder structure is the navigation | Standard with Expo; easy to read |
 | Server data | **TanStack Query** | Fetches, caches and refreshes data from the API | Separates server data from app state; handles retries and loading states |
 | App state | **Zustand** | A tiny store for things like "is the session locked" | Simpler than Redux for this size; easy to explain |
@@ -180,15 +180,15 @@ flowchart LR
 | Device keys & signing | **Our own Expo module `pocket-security`** (Swift + Kotlin) | Native code that creates keys in secure hardware and signs data, optionally behind biometrics | Shows native module skills; the core of device binding and quick login |
 | Screen privacy | **expo-screen-capture** + privacy overlay | Blocks screenshots on Android, hides balances in the app switcher | MASVS platform requirement |
 | API types | **springdoc-openapi** → **openapi-typescript** + **openapi-fetch** | Backend describes its API; TypeScript types are generated from it | App and admin can't drift from the API contract |
-| Backend | **Spring Boot 4**, **Java 21**, **Maven** (wrapper) | The server application framework | Bank standard; covers Java in the JD |
+| Backend | **Spring Boot 4**, **Java 21**, **Maven** (wrapper) | The server application framework | Bank standard |
 | Security | **Spring Security** + OAuth2 Resource Server (JWT) | Checks every request's token and role | Standard, well documented |
 | Data access | **Spring Data JPA** (Hibernate) | Java objects mapped to database tables | Standard; less SQL boilerplate |
 | Migrations | **Flyway** | Versioned SQL scripts that build the database schema | Repeatable schema, reviewable SQL |
-| Database | **MySQL 8.4 LTS** | Relational database | Named in the JD |
+| Database | **MySQL 8.4 LTS** | Relational database | A skill this project sets out to practise; supports everything needed |
 | Observability | **Spring Boot Actuator**, Micrometer, JSON logs with correlation IDs | Health checks, metrics, traceable logs | Needed for Kubernetes probes and debugging |
-| Admin portal | **Next.js** (App Router, latest stable) + TypeScript | React web framework that also runs code on the server | Shares React/TS knowledge; covers Next.js in the JD |
+| Admin portal | **Next.js** (App Router, latest stable) + TypeScript | React web framework that also runs code on the server | Shares React/TS knowledge with the app |
 | Local runtime | **Docker Compose**, **Caddy** (TLS proxy), **mkcert** (local certificates) | Runs MySQL, backend, admin and HTTPS locally with one command | Realistic HTTPS for pinning |
-| Orchestration | **Kubernetes** on **kind** with **Kustomize** | Runs the containers as a small cluster on the Mac | Covers Kubernetes in the JD |
+| Orchestration | **Kubernetes** on **kind** with **Kustomize** | Runs the containers as a small cluster on the Mac | Practises real container orchestration at no cost |
 | CI/CD | **GitHub Actions**, Dependabot, CodeQL | Builds and tests every push; scans dependencies and code | Covers CI/CD and DevOps |
 | Testing | JUnit 5, Mockito, **Testcontainers**, Jest, React Native Testing Library, **Maestro**, **JMeter**, **MobSF**, **OWASP ZAP** | See [section 12](#12-testing-strategy) | Mirrors a bank's test phases |
 
@@ -460,7 +460,7 @@ sequenceDiagram
 2. **During an active session:** the access token expires every 10 minutes and the app silently swaps the in-memory refresh token for a new pair. No prompt.
 3. **Lock, logout, idle, background, or app killed:** both tokens are dropped from memory; the app tells the server to revoke the refresh token where it can.
 
-Why: the only long-lived secrets on the phone are hardware-bound keys, so nothing usable can be copied off the disk. Every session start is checked by the server, which is the story to tell in the interview. Cost: a PIN or biometric prompt on every reopen, which matches how Malaysian bank apps behave.
+Why: the only long-lived secrets on the phone are hardware-bound keys, so nothing usable can be copied off the disk. Every session start is checked by the server. Cost: a PIN or biometric prompt on every reopen, which matches how Malaysian bank apps behave.
 
 ### 9.5 Transfers: how money moves safely
 
@@ -518,7 +518,7 @@ None of today's design blocks this: the double-entry ledger, idempotency keys an
 
 ## 11. Security model
 
-Mapped to **OWASP MASVS** (the mobile app security standard), so it can be discussed category by category in the interview.
+Mapped to **OWASP MASVS** (the mobile app security standard), so it can be reviewed category by category.
 
 | MASVS area | What Pocket Bank does | Honest limitation |
 |---|---|---|
@@ -589,29 +589,29 @@ Each milestone ends with working software, passing CI, updated docs and a short 
 
 ### Milestone 0: Foundations *(about 1 evening)*
 Repo, README skeleton, folder layout, Java 21 install, Spring Boot skeleton with `/actuator/health`, Expo app skeleton running in the Simulator, Next.js skeleton, Docker Compose with MySQL, first CI workflows.
-**JD:** CI/CD toolchains, development tools.
+**Skills:** CI/CD toolchains, development tools.
 
 ### Milestone 1: Core banking *(about 3 evenings)*
 Register, password login, OTP (mock outbox), accounts, transaction history with cursor pagination and FlashList, home dashboard, design tokens, money formatting, Problem Details errors, correlation IDs, OpenAPI-generated types.
-**JD:** React Native, TypeScript, Java, REST/JSON, RDBMS, pixel-perfect UI.
+**Skills:** React Native, TypeScript, Java, REST/JSON, RDBMS, pixel-perfect UI.
 
 ### Milestone 2: Banking security *(about 3–4 evenings)*
 `pocket-security` native module (Swift + Kotlin), device binding with cooling-off, app PIN quick login, optional biometrics (tested on the Oppo and the Simulator), hardware keys verified on the iPhone 11 Pro and the Oppo, refresh token rotation, idle and background lock, privacy overlay, HTTPS with Caddy + mkcert, certificate pinning, integrity signals, threat model.
-**JD:** platform APIs, security, InfoSec standards.
+**Skills:** platform APIs, security, InfoSec standards.
 
 ### Milestone 3: Transfers *(about 2–3 evenings)*
 Preview + masked name, transaction signing, idempotency, row locking, double-entry ledger, limits, receipt screen, status check after timeout, concurrency test.
-**JD:** digital banking UX, digital banking applications.
+**Skills:** digital banking UX, digital banking applications.
 
 ### Milestone 4: Testing like a bank *(about 2–3 evenings)*
 Maestro E2E flows, SIT and UAT documents, regression checklist, defect log, JMeter load test with results, MobSF + ZAP scans, VAPT-style report with fixes.
-**JD:** automated tests, SIT, UAT, regression, VAPT, performance testing, JMeter.
+**Skills:** automated tests, SIT, UAT, regression, VAPT, performance testing, JMeter.
 
 ### Milestone 5: Delivery *(about 3 evenings)*
 Admin portal (Next.js), audit log viewer, Docker images, kind cluster with Kustomize, CodeQL and Dependabot, release checklist, BAU runbook, final README and decisions doc pass.
-**JD:** CI/CD, DevOps, Kubernetes, microservices awareness, web frontend, BAU handover documentation, release planning.
+**Skills:** CI/CD, DevOps, Kubernetes, microservices awareness, web frontend, BAU handover documentation, release planning.
 
-**If the interview comes early:** Milestones 0–2 alone are a strong story.
+**If time runs short:** Milestones 0–2 stand on their own as a complete, secure app.
 
 ---
 
@@ -619,7 +619,7 @@ Admin portal (Next.js), audit log viewer, Docker images, kind cluster with Kusto
 
 | Document | Written in | Purpose |
 |---|---|---|
-| `README.md` | M0, updated every milestone | GitHub front page: what, why, screenshots, architecture, how to run, JD mapping |
+| `README.md` | M0, updated every milestone | GitHub front page: what, why, screenshots, architecture, how to run, what it covers |
 | `docs/DECISIONS.md` | Started now, updated every milestone | Each decision: context, options, choice, why, consequences; plus limitations and future improvements |
 | `docs/architecture.md` | M1 onwards | Diagrams and flows |
 | `docs/learning/` | Every commit | Plain-language explanations for revision |

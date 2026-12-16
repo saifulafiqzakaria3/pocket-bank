@@ -1,6 +1,6 @@
 # Decisions, limitations and what comes next
 
-This document explains **why Pocket Bank is built the way it is**, what was considered instead, where it falls short of a real bank, and what to improve next. It's written to be read before an interview: each decision ends with a line you can say out loud.
+This document explains **why Pocket Bank is built the way it is**, what was considered instead, where it falls short of a real bank, and what to improve next. Many decisions end with a short summary.
 
 Each entry follows the same shape (a lightweight Architecture Decision Record):
 - **Context:** the problem.
@@ -58,7 +58,7 @@ Then: [Known limitations](#known-limitations) · [Future improvements](#future-i
 **Trade-off:** CI needs path filters so a backend change doesn't rebuild the app; real banks usually split repos by team, with separate access control.
 **Revisit when:** different teams own different parts, or the parts need separate release cycles and permissions.
 
-> **Say it:** "One repo, so a contract change and its client change ship together. In a bank I'd expect repos per team, with a shared API contract."
+> **In short:** "One repo, so a contract change and its client change ship together. In a bank I'd expect repos per team, with a shared API contract."
 
 ## D2. Expo development build, not bare React Native CLI
 
@@ -69,7 +69,7 @@ Then: [Known limitations](#known-limitations) · [Future improvements](#future-i
 **Trade-off:** less hand-editing of Podfile, Gradle and AppDelegate, which bare projects at banks often require; we depend on Expo's release cycle.
 **Revisit when:** a required SDK (for example a commercial app-shielding product) needs native project changes that config plugins can't express.
 
-> **Say it:** "Expo with a dev build gives full native access, with generated native projects that stay upgradeable. I wrote the security module in Swift and Kotlin with the Expo Modules API."
+> **In short:** "Expo with a dev build gives full native access, with generated native projects that stay upgradeable. I wrote the security module in Swift and Kotlin with the Expo Modules API."
 
 ## D3. Spring Boot 4 for the backend
 
@@ -81,14 +81,14 @@ Then: [Known limitations](#known-limitations) · [Future improvements](#future-i
 | **Spring Boot** | Bank standard, huge ecosystem (Security, Data JPA, Actuator), easy hiring | Heavier startup and memory; annotation "magic" can hide behaviour |
 | Quarkus / Micronaut | Fast startup, low memory, GraalVM native images | Smaller ecosystem, rarer in Malaysian banks |
 | Jakarta EE on an app server | What many core bank systems run | Heavy, slow to develop, dated |
-| NestJS | Same language as the app, fast to build | Not Java; misses the role's Java requirement |
+| NestJS | Same language as the app, fast to build | Not Java, which this project sets out to practise |
 
 **Decision:** Spring Boot **4** (current line), not 3.
 **Why:** banking standard; starting a new project on the current supported version avoids an upgrade on day one.
 **Trade-off:** many banks still run Spring Boot 2 or 3, so some APIs (for example Jackson 3, Jakarta EE 11) differ from what a bank's codebase may use.
 **Revisit when:** startup time and memory on Kubernetes matter more (consider Quarkus), or the team must match an existing Boot 3 estate.
 
-> **Say it:** "Spring Boot is the bank standard. For a core service I'd stay on Java and Spring; Node fits well as a backend-for-frontend layer."
+> **In short:** "Spring Boot is the bank standard. For a core service I'd stay on Java and Spring; Node fits well as a backend-for-frontend layer."
 
 ## D4. Java 21 LTS
 
@@ -98,17 +98,17 @@ Then: [Known limitations](#known-limitations) · [Future improvements](#future-i
 **Trade-off:** Java 25 is newer.
 **Revisit when:** the tooling and bank estates have moved to 25. Upgrading is a small change.
 
-> **Say it:** "Banks upgrade LTS to LTS, after it's proven. Upgrades are a risk and cost decision: every one needs full regression, SIT, UAT and change approval."
+> **In short:** "Banks upgrade LTS to LTS, after it's proven. Upgrades are a risk and cost decision: every one needs full regression, SIT, UAT and change approval."
 
 ## D5. MySQL 8.4 LTS, not PostgreSQL
 
-**Context:** PostgreSQL was the first choice for strictness; the target role lists MySQL.
+**Context:** PostgreSQL was the first choice for strictness; MySQL is one of the technologies this project sets out to practise.
 **Decision:** MySQL 8.4 LTS.
-**Why:** matches the role; supports everything we need: `DECIMAL`, `CHECK` constraints (8.0.16+), window functions, row locking, Testcontainers.
+**Why:** fits the project's learning goals; supports everything we need: `DECIMAL`, `CHECK` constraints (8.0.16+), window functions, row locking, Testcontainers.
 **Trade-off:** fewer advanced features than PostgreSQL (partial indexes, richer JSON queries); `utf8mb4`, strict mode and UTC must be configured explicitly.
 **Revisit when:** we need features MySQL lacks. JPA and Flyway keep most code portable; Oracle or DB2 would mainly change SQL dialect details in migrations.
 
-> **Say it:** "JPA and Flyway keep the code mostly database-neutral. Switching is mostly config plus dialect fixes in the migrations."
+> **In short:** "JPA and Flyway keep the code mostly database-neutral. Switching is mostly config plus dialect fixes in the migrations."
 
 ## D6. Maven, not Gradle
 
@@ -121,7 +121,7 @@ Then: [Known limitations](#known-limitations) · [Future improvements](#future-i
 
 **Decision:** Next.js (App Router, TypeScript).
 **Why:** reuses React and TypeScript from the app; Server Components let the portal call the API from the server, so staff tokens stay in `httpOnly` cookies and never reach browser JavaScript.
-**Trade-off:** doesn't show Angular, which the role also lists.
+**Trade-off:** doesn't show Angular, which some teams use for internal portals.
 **Revisit when:** demonstrating Angular matters more. The portal is small enough to rebuild in Angular as a side exercise.
 
 ## D8. Money as `DECIMAL(19,2)`, `BigDecimal` and strings
@@ -133,7 +133,7 @@ Then: [Known limitations](#known-limitations) · [Future improvements](#future-i
 **Trade-off:** a little more code than integer sen; 2 decimals is enough for MYR but not for FX rates or interest calculations.
 **Revisit when:** interest or FX arrives. Use `DECIMAL(19,4)` for rates and calculations, rounding to 2 only for posting.
 
-> **Say it:** "Never floats for money: `DECIMAL(19,2)` in the database, `BigDecimal` in Java, strings or minor units in JavaScript."
+> **In short:** "Never floats for money: `DECIMAL(19,2)` in the database, `BigDecimal` in Java, strings or minor units in JavaScript."
 
 ## D9. Device key + app PIN; biometrics optional
 
@@ -148,7 +148,7 @@ Then: [Known limitations](#known-limitations) · [Future improvements](#future-i
 **Trade-off:** the PIN travels to the server (inside pinned HTTPS) and someone could watch it being typed; customers must remember another PIN.
 **Revisit when:** moving to passkeys, or binding the PIN into the key itself (for example PIN-derived key wrapping) so the server never sees it.
 
-> **Say it:** "The device key proves the phone, the PIN or biometrics proves the person. Both are checked server-side on every session and every transfer."
+> **In short:** "The device key proves the phone, the PIN or biometrics proves the person. Both are checked server-side on every session and every transfer."
 
 ## D10. No login tokens on disk; server check on every open
 
@@ -193,7 +193,7 @@ Then: [Known limitations](#known-limitations) · [Future improvements](#future-i
 **Trade-off:** an extra round trip (preview) and an idempotency table to clean up over time.
 **Revisit when:** adding transfers to other banks (see future improvements); the same pieces carry over.
 
-> **Say it:** "The client sends an idempotency key; the server stores the result under it. A retry gets the stored result, so a timeout can never cause a double debit."
+> **In short:** "The client sends an idempotency key; the server stores the result under it. A retry gets the stored result, so a timeout can never cause a double debit."
 
 ## D15. Pessimistic row locks in a fixed order
 
@@ -261,7 +261,7 @@ Then: [Known limitations](#known-limitations) · [Future improvements](#future-i
 **Why:** fail fast with a fix, not twenty lines of `invalid target release`.
 **Revisit when:** moving to Java 25 (future improvement 8): change `java.version` and `java.version.below` in `pom.xml`; the enforcer and the compiler follow.
 
-> **Say it:** "The build checks its own prerequisites, so a new joiner gets 'use Java 21, here's the command' instead of a stack trace."
+> **In short:** "The build checks its own prerequisites, so a new joiner gets 'use Java 21, here's the command' instead of a stack trace."
 
 ## D25. Real MySQL in tests via Testcontainers, not H2
 
@@ -271,7 +271,7 @@ Then: [Known limitations](#known-limitations) · [Future improvements](#future-i
 **Trade-off:** tests need Docker and take a few seconds longer to start.
 **Revisit when:** the suite gets slow enough to matter; then reuse one container across test classes rather than switch to H2.
 
-> **Say it:** "I test against the same database engine and version as production, so a passing test means the SQL really works."
+> **In short:** "I test against the same database engine and version as production, so a passing test means the SQL really works."
 
 ## D26. Tailwind CSS for the staff portal
 
@@ -298,7 +298,7 @@ Then: [Known limitations](#known-limitations) · [Future improvements](#future-i
 
 ## Known limitations
 
-Honest list of where Pocket Bank is not production-grade. Each one is a good interview answer to "what would you do differently in a real bank?"
+Honest list of where Pocket Bank is not production-grade. Each one answers "what would you do differently in a real bank?"
 
 | Area | Limitation | What a real bank does |
 |---|---|---|
@@ -329,5 +329,5 @@ In rough priority order. Each one names what it adds to the story.
 6. **Bahasa Malaysia.** Externalised strings with i18n. *Adds: localisation done properly.*
 7. **Passkeys or PIN-bound keys.** Remove the PIN from the wire. *Adds: modern authentication.*
 8. **Java 25 and newer Spring.** Planned upgrade with a full regression run, written up like a bank change request. *Adds: upgrade planning story.*
-9. **Angular version of the staff portal.** *Adds: covers Angular from the role description.*
+9. **Angular version of the staff portal.** *Adds: a second frontend framework.*
 10. **Load and chaos testing in Kubernetes.** Kill pods during a JMeter run and prove no transfer is lost or doubled. *Adds: resilience evidence.*

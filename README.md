@@ -28,7 +28,7 @@ Most portfolio banking apps are a login screen and a balance. Pocket Bank goes f
 - **Security that holds up to a pentest.** Device binding, keys in the Secure Enclave / Android Keystore, signed transactions, certificate pinning, session locks.
 - **Delivery like a bank.** SIT and UAT test documents, a JMeter load test, a VAPT-style security report, CI/CD, Kubernetes, and a BAU handover runbook.
 
-It's built as a learning project for a Senior Mobile Application Developer role in banking. Every feature maps to a responsibility in that kind of role (see [what it covers](#what-it-covers)).
+It's a learning project. Banking is the setting, but the engineering applies to any app that handles sensitive data or has to stay reliable (see [what it covers](#what-it-covers)).
 
 ## Features
 
@@ -101,7 +101,7 @@ Why each one, and what else was considered: [docs/DECISIONS.md](docs/DECISIONS.m
 
 ## What it covers
 
-| Banking mobile role responsibility | Where Pocket Bank shows it |
+| Engineering area | Where Pocket Bank shows it |
 |---|---|
 | Pixel-perfect, smooth UI on iOS and Android | Design tokens, accessible components, FlashList history (M1) |
 | Deep platform integration | Swift + Kotlin module for Secure Enclave / Keystore keys and biometrics (M2) |
