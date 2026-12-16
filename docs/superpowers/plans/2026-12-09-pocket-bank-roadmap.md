@@ -2,7 +2,7 @@
 
 > **For agentic workers:** this is the umbrella plan. Each milestone has its own task-by-task plan file (listed below). REQUIRED SUB-SKILL for those: superpowers:executing-plans (native, in this session), with the explain-before-commit routine in [section 5](#5-the-explain-before-commit-routine).
 
-**Goal:** Build Pocket Bank, a small but realistic digital bank (React Native app, Spring Boot API, Next.js admin portal), one milestone at a time, so that every part maps to the Senior Mobile Application Developer job description and can be explained in an interview.
+**Goal:** Build Pocket Bank, a small but realistic digital bank (React Native app, Spring Boot API, Next.js admin portal), one milestone at a time, so that every part teaches a skill that production apps need and can be clearly explained.
 
 **Architecture:** One monorepo. The mobile app talks over pinned HTTPS to a Spring Boot API, which is the only thing that touches MySQL. Staff use a Next.js portal that calls the API from the server side. Everything runs locally in Docker Compose, and on a local Kubernetes cluster in Milestone 5.
 
